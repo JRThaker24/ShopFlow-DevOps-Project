@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head(${order.id()})}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('orders')}"></header>
+<main>
+    <section class="panel">
+        <h1>Order <span class="order-id" th:text="${order.id()}">ORD</span></h1>
+        <p>Status: <span class="status" th:text="${order.status().label()}">Placed</span></p>
+        <p th:text="|Payment: ${order.paymentStatus()}|">Payment</p>
+        <p th:text="|Delivery: ${order.deliveryStatus()}|">Delivery</p>
+        <ul>
+            <li th:each="item : ${order.items()}" th:text="|${item.name()}, quantity ${item.quantity()}|">Line</li>
+        </ul>
+        <p class="price" th:text="|Total ₹${#numbers.formatDecimal(order.total(), 1, 'COMMA', 2, 'POINT')}|">Total</p>
+        <div class="inline">
+            <form method="post" th:if="${order.status().name() == 'PLACED'}" th:action="@{/orders/{id}/pay(id=${order.id()})}">
+                <button type="submit">Pay (simulated)</button>
+            </form>
+            <form method="post" th:if="${order.status().name() == 'PAID' or order.status().name() == 'SHIPPED'}"
+                  th:action="@{/orders/{id}/delivery(id=${order.id()})}">
+                <button type="submit" th:text="${order.status().name() == 'PAID'} ? 'Ship order' : 'Mark delivered'">Ship order</button>
+            </form>
+            <form method="post" th:if="${order.cancellable()}" th:action="@{/orders/{id}/cancel(id=${order.id()})}">
+                <button type="submit" class="secondary">Cancel order</button>
+            </form>
+        </div>
+    </section>
+</main>
+</body>
+</html>

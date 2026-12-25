@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: shopflow
+  main:
+    # The banner is plain text and would break JSON log collection.
+    banner-mode: "off"
+
+server:
+  port: 8080
+  servlet:
+    session:
+      timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        http-only: true
+        same-site: lax
+
+# Every setting here can be overridden with an environment variable,
+# for example SHOPFLOW_MAINTENANCE_ENABLED=true.
+shopflow:
+  version: ${APP_VERSION:@project.version@}
+  environment: ${APP_ENVIRONMENT:local}
+  # In Kubernetes, set POD_NAME with the Downward API.
+  pod-name: ${POD_NAME:${HOSTNAME:local}}
+  deployment-color: ${DEPLOYMENT_COLOR:none}
+  # Active shopping categories, in menu order.
+  categories: electronics,grocery,clothing
+  maintenance:
+    enabled: false
+  probes:
+    liveness-path: /shopflow/isalive
+    readiness-path: /shopflow/health
+  audit:
+    file: ${AUDIT_LOG_PATH:/var/log/shopflow/audit.log}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Only what monitoring needs.
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: shopflow
+    distribution:
+      percentiles-histogram:
+        "[http.server.requests]": true

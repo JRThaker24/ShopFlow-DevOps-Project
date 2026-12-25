@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head(${category.displayName()})}"></head>
+<body style="--dept: #94275a">
+<header th:replace="~{fragments/layout :: header(${category.slug()})}"></header>
+<main>
+    <section class="sign">
+        <h1 th:text="${category.displayName()}">Department</h1>
+        <p th:text="${category.tagline()}">Tagline</p>
+        <p>Sizes and returns are part of the demo only.</p>
+    </section>
+    <ul th:replace="~{fragments/products :: grid(${category.products()})}"></ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head('Something went wrong')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('')}"></header>
+<main>
+    <section class="panel empty">
+        <p class="code" th:text="${status}">500</p>
+        <h1 th:text="${status == 409} ? 'That step is not possible now' : (${status < 500} ? 'That request did not work' : 'Something went wrong')">Something went wrong</h1>
+        <p th:if="${status == 409}">The order has already moved on. Open your orders to see its current state.</p>
+        <p th:if="${status != 409}">Go back and try again.</p>
+        <ul class="links">
+            <li><a th:href="@{/}">Back to the shop</a></li>
+            <li><a th:href="@{/orders}">Your orders</a></li>
+        </ul>
+    </section>
+</main>
+</body>
+</html>

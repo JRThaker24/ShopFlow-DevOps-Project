@@ -1,0 +1,97 @@
+:root {
+    --ink: #17202a;
+    --muted: #4a5563;
+    --surface: #f2f4f6;
+    --card: #ffffff;
+    --line: #d5dbe2;
+    --brand: #1f2a44;
+    --dept: #1f2a44;
+}
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--surface);
+}
+h1, h2, .brand, .code {
+    font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    line-height: 1.2;
+}
+a { color: inherit; }
+a:focus-visible, button:focus-visible, select:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
+
+.release {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.4rem max(1rem, (100% - 68rem) / 2);
+    color: #fff;
+    background: #525a66;
+    font-weight: 600;
+    font-size: 0.875rem;
+}
+
+.bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 2rem;
+    padding: 0.75rem max(1rem, (100% - 68rem) / 2);
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+}
+.bar ul, .links { display: flex; flex-wrap: wrap; gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
+.bar .account { margin-left: auto; }
+.brand { font-size: 1.5rem; font-weight: 800; color: var(--brand); text-decoration: none; }
+.bar ul a { text-decoration: none; padding: 0.25rem 0; border-bottom: 3px solid transparent; }
+.bar ul a:hover, .bar ul a[aria-current="page"] { border-bottom-color: var(--brand); }
+
+main { max-width: 68rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+
+.sign { padding: 2rem 1.5rem; margin-bottom: 1.5rem; color: #fff; background: var(--dept); border-radius: 4px; }
+.sign h1 { margin: 0; font-size: clamp(2.25rem, 7vw, 3.75rem); }
+.sign p { margin: 0.5rem 0 0; max-width: 40rem; }
+
+.products { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 1rem; padding: 0; list-style: none; }
+.product { display: flex; flex-direction: column; padding: 1rem; background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--dept); }
+.product img { display: block; width: calc(100% + 2rem); height: auto; aspect-ratio: 4 / 3; object-fit: contain; margin: -1rem -1rem 1rem; background: #fff; }
+.product h2 { margin: 0; font-size: 1.15rem; }
+.product p { color: var(--muted); }
+.product form { margin-top: auto; }
+.price { font-size: 1.35rem; font-weight: 700; color: var(--ink) !important; }
+
+.panel { padding: 1.5rem; background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
+.panel h1 { margin-top: 0; }
+.order-id { white-space: nowrap; }
+.empty { text-align: center; }
+.empty .links { justify-content: center; }
+.code { margin: 0; font-size: 4rem; font-weight: 800; color: var(--brand); }
+
+button, select { font: inherit; }
+button {
+    padding: 0.55rem 1rem;
+    color: #fff;
+    background: var(--brand);
+    border: 1px solid var(--brand);
+    border-radius: 4px;
+    cursor: pointer;
+}
+button.link { padding: 0; color: inherit; background: none; border: 0; text-decoration: underline; }
+.login { max-width: 28rem; margin: 2rem auto; }
+.login form { display: grid; gap: 0.5rem; }
+.login input { font: inherit; padding: 0.55rem; border: 1px solid var(--muted); border-radius: 4px; }
+.login input:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
+.login button { margin-top: 0.75rem; }
+.problem { padding: 0.75rem; color: #8c1d18; background: #fdeceb; border-radius: 4px; }
+.note { color: var(--muted); font-size: 0.875rem; }
+.detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 2rem; align-items: start; }
+.detail img { width: 100%; height: auto; border-radius: 4px; }
+button.secondary { color: var(--brand); background: transparent; }
+select { padding: 0.45rem; }
+.inline { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid var(--line); }
+.amount { text-align: right; }
+.status { display: inline-block; padding: 0.1rem 0.6rem; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; font-weight: 600; }

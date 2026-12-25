@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<body>
+<ul class="products" th:fragment="grid(products)">
+    <li class="product" th:each="product : ${products}">
+        <img th:src="@{${product.imagePath()}}" alt="" width="320" height="240" loading="lazy">
+        <h2><a th:href="@{/products/{id}(id=${product.id()})}" th:text="${product.name()}">Name</a></h2>
+        <p th:text="${product.description()}">Description</p>
+        <p class="price" th:text="|₹${#numbers.formatDecimal(product.price(), 1, 'COMMA', 2, 'POINT')}|">Price</p>
+        <form method="post" th:action="@{/cart/items}">
+            <input type="hidden" name="productId" th:value="${product.id()}">
+            <input type="hidden" name="quantity" value="1">
+            <button type="submit">Add to cart</button>
+        </form>
+    </li>
+</ul>
+</body>
+</html>

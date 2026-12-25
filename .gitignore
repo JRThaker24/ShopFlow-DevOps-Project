@@ -1,0 +1,13 @@
+target/
+logs/
+.local-logs/
+*.log
+.DS_Store
+.idea/
+*.iml
+.vscode/
+.env
+.claude/settings.local.json
+CLAUDE.md
+PROJECT_PLAN.md
+TASKS.md

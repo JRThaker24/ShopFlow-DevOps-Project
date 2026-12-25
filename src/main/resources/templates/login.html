@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head('Log in')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('')}"></header>
+<main>
+    <section class="panel login">
+        <h1>Log in to ShopFlow</h1>
+        <p>New here? Choose any user name and any password, and you are registered.</p>
+        <p class="problem" role="alert" th:if="${problem != null}" th:text="${problem}">Problem</p>
+        <form method="post" th:action="@{/login}">
+            <label for="userName">User name</label>
+            <input id="userName" name="userName" th:value="${userName}" maxlength="30" autocomplete="off" required autofocus>
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="off" required>
+            <button type="submit">Log in or register</button>
+        </form>
+        <p class="note">This is a demo: the password is not checked or saved, so do not use a real one.
+            Your user name appears in the activity logs.</p>
+    </section>
+</main>
+</body>
+</html>

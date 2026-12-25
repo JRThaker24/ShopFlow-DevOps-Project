@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head('Orders')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('orders')}"></header>
+<main>
+    <section class="panel">
+        <h1>Your orders</h1>
+        <p th:if="${orders.isEmpty()}">You have no orders yet. Add something to your cart and check out.</p>
+        <div class="table-wrap" th:unless="${orders.isEmpty()}">
+            <table>
+                <thead>
+                <tr><th>Order</th><th>Status</th><th class="amount">Total</th></tr>
+                </thead>
+                <tbody>
+                <tr th:each="order : ${orders}">
+                    <td><a th:href="@{/orders/{id}(id=${order.id()})}" th:text="${order.id()}">ORD</a></td>
+                    <td><span class="status" th:text="${order.status().label()}">Placed</span></td>
+                    <td class="amount" th:text="|₹${#numbers.formatDecimal(order.total(), 1, 'COMMA', 2, 'POINT')}|">0</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:fragment="head(title)">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="|${title} - ShopFlow|">ShopFlow</title>
+    <link rel="stylesheet" th:href="@{/css/shopflow.css}">
+</head>
+<body>
+<header th:fragment="header(active)">
+    <div class="release" th:if="${appVersion != null}">
+        <span th:text="|Version ${appVersion}|">Version</span>
+        <a th:href="@{/credits}">Photo credits</a>
+    </div>
+    <nav class="bar" aria-label="Main">
+        <a class="brand" th:href="@{/}">ShopFlow</a>
+        <ul class="departments" th:if="${currentUser != null}">
+            <li th:each="item : ${navCategories}">
+                <a th:href="@{${item.path()}}" th:text="${item.displayName()}"
+                   th:attr="aria-current=${item.slug() == active} ? 'page'">Department</a>
+            </li>
+        </ul>
+        <ul class="account" th:if="${currentUser != null}">
+            <li>
+                <a th:href="@{/cart}" th:attr="aria-current=${active == 'cart'} ? 'page'"
+                   th:text="${cartCount != null and cartCount > 0} ? |Cart (${cartCount})| : 'Cart'">Cart</a>
+            </li>
+            <li><a th:href="@{/orders}" th:attr="aria-current=${active == 'orders'} ? 'page'">Orders</a></li>
+            <li th:text="|Signed in as ${currentUser.userName()}|">Signed in as</li>
+            <li>
+                <form method="post" th:action="@{/logout}">
+                    <button type="submit" class="link">Log out</button>
+                </form>
+            </li>
+        </ul>
+    </nav>
+</header>
+</body>
+</html>

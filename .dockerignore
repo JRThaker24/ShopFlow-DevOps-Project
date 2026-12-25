@@ -1,0 +1,4 @@
+# Allow only what the build needs, so nothing else can end up in the image.
+*
+!pom.xml
+!src

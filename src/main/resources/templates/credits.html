@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head('Photo credits')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('')}"></header>
+<main>
+    <section class="panel">
+        <h1>Photo credits</h1>
+        <p>The product photos come from Wikimedia Commons, resized. They illustrate a demo shop; the photographers and
+            brands shown do not endorse ShopFlow.</p>
+        <th:block th:each="item : ${navCategories}">
+            <h2 th:text="${item.displayName()}">Department</h2>
+            <ul th:replace="~{__${'credits/' + item.slug()}__ :: list}"></ul>
+        </th:block>
+    </section>
+</main>
+</body>
+</html>
