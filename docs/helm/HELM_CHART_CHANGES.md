@@ -2,6 +2,34 @@
 
 Chart folder: [`shopflow-test-helm-chart/`](../../shopflow-test-helm-chart/)
 Line-by-line explanation of every template: [HELM_CHART_EXPLAINED.md](HELM_CHART_EXPLAINED.md)
+Your questions answered with examples: [HELM_DOUBTS_ANSWERED.md](HELM_DOUBTS_ANSWERED.md)
+
+## Chart 0.4.0: one storage flow for kind and AKS (2026-12-26)
+
+```
+StatefulSet ──► one PVC per pod ──► StorageClass ──► one PV per PVC
+                                    kind: "standard" (built in)      → a folder on the kind node
+                                    AKS:  created by storage-class.yaml → an Azure disk
+```
+
+| Removed | Why it is not needed |
+|---|---|
+| `pv.yaml`, `pvc.yaml` | The StorageClass creates the PV, and the StatefulSet creates the PVC |
+| Init container | It only fixed the owner of the hand-made `hostPath` folder |
+| Helpers `pvcName`, `pvName`, `staticVolumeCount` | Only the two files above used them |
+| Values `storage.mode`, `storage.static`, `targetPlatform` | There is only one mode now, so nothing to choose |
+
+## Chart 0.3.0: made simpler (2026-12-26)
+
+| Removed | What you lose | When to add it back |
+|---|---|---|
+| `pdb.yaml` | Protection when nodes are drained: both pods could stop together | Before a real production AKS cluster |
+| `topologySpreadConstraints` | The rule that spreads pods over zones (the scheduler still tries by default) | Before a real production AKS cluster |
+| `httproute.yaml` | Gateway API routing; this project uses a Traefik Ingress | Only if the project moves to Gateway API |
+| `templates/tests/` | `helm test`; use the `curl` checks in section 7 | Useful later as a pipeline step |
+
+Their values were removed too. The rest of the rendered YAML is unchanged, apart from the chart version label and the
+ConfigMap checksum. Sections 1 to 4 below describe the chart as first built (0.2.0) and are updated for the removals in 0.3.0 and 0.4.0.
 
 ---
 
@@ -32,10 +60,10 @@ Problems found in that starting point:
 
 ```
 shopflow-test-helm-chart/
-├── Chart.yaml                 UPDATED  version 0.2.0, description, kubeVersion
+├── Chart.yaml                 UPDATED  version 0.4.0, description, kubeVersion
 ├── values.yaml                REWRITTEN safe defaults for any cluster
-├── values-local.yaml          NEW      kind: static PV/PVC, Traefik Ingress, sticky cookie
-├── values-aks.yaml            NEW      AKS: own StorageClass (Azure Disk), HPA, zone spread
+├── values-local.yaml          NEW      kind: Traefik Ingress, sticky cookie
+├── values-aks.yaml            NEW      AKS: own StorageClass (Azure Disk), HPA
 ├── .helmignore                unchanged
 └── templates/
     ├── _helpers.tpl           UPDATED  + image, appVersion, headless name, storage, probe, validation helpers
@@ -44,16 +72,10 @@ shopflow-test-helm-chart/
     ├── headless-service.yaml  NEW      clusterIP: None, stable pod DNS
     ├── configmap.yaml         NEW      app settings as environment variables
     ├── ingress.yaml           UPDATED  catch-all "/" route, pathType default
-    ├── httproute.yaml         UPDATED  Gateway API version, ready for AKS (off by default)
     ├── hpa.yaml               UPDATED  targets the StatefulSet
-    ├── pdb.yaml               NEW      PodDisruptionBudget
     ├── serviceaccount.yaml    UPDATED  token not mounted
     ├── storage-class.yaml     NEW      AKS dynamic provisioning (Azure Disk CSI)
-    ├── pv.yaml                NEW      LOCAL ONLY: hand-made PersistentVolumes
-    ├── pvc.yaml               NEW      LOCAL ONLY: hand-made PersistentVolumeClaims
-    ├── NOTES.txt              REWRITTEN ShopFlow-specific instructions
-    └── tests/
-        └── test-connection.yaml UPDATED three real checks
+    └── NOTES.txt              REWRITTEN ShopFlow-specific instructions
 ```
 
 Why `StatefulSet.yaml` became `statefulset.yaml`: the Helm convention is lowercase, dash-separated
@@ -64,9 +86,9 @@ file names (`headless-service.yaml`, `storage-class.yaml`). The file name does n
 ## 3. File-by-file changes and the reason for each
 
 ### Chart.yaml
-- `version: 0.2.0`: the **chart** version goes up whenever templates or values change.
+- `version: 0.4.0`: the **chart** version goes up whenever templates or values change.
 - `appVersion: "1.0.0"`: the **application** version; used as the image tag when `image.tag` is empty.
-- `kubeVersion: ">=1.32.0-0"`: Helm refuses to install on older clusters. The StatefulSet PVC retention
+- `kubeVersion: ">=1.32.0-0"`: this is a **minimum**, so 1.35 or 1.38 is fine too. The StatefulSet PVC retention
   policy became stable (GA) in 1.32.
 
 ### values.yaml (rewritten), values-local.yaml and values-aks.yaml (new)
@@ -74,13 +96,11 @@ One base file with **safe defaults**, and one small file per environment that li
 
 | Setting | values.yaml (default) | values-local.yaml (kind) | values-aks.yaml (AKS) |
 |---|---|---|---|
-| `targetPlatform` | kind | kind | **aks** |
-| `storage.mode` | dynamic (cluster default class) | **static** (pv.yaml + pvc.yaml) | dynamic |
+| StorageClass used | cluster default | cluster default (`standard`) | the chart's own |
 | `storage.storageClass.create` | false | false | **true** (Azure Disk) |
 | Ingress | off | **on**, class `traefik` | off (decided in Phase 3) |
 | Sticky cookie | none | **Traefik Service annotations** | Phase 3 |
 | HPA | off | off | **on**, 2 to 4 pods |
-| Topology spread | off | off | **on**, across zones |
 
 Install = `helm install shopflow ./shopflow-test-helm-chart -f <env file>`. Later files win.
 
@@ -105,17 +125,12 @@ Kept the `helm create` helpers (`name`, `fullname`, `chart`, `labels`, `selector
 |---|---|
 | `appVersion` | `image.tag` or Chart `appVersion`: one place, used by image and version label |
 | `image` | builds `repo:tag`; `required` if empty; `fail` if a tag is written inside the repository (your original bug) |
-| `headlessServiceName` | `<fullname>-headless`, used by the StatefulSet, the Service and the test |
-| `storageClassName` | chooses the class for static / dynamic / chart-created |
-| `staticVolumeCount` | number of local PV/PVC pairs (maxReplicas when the HPA is on) |
-| `pvcName`, `pvName` | the exact names the StatefulSet expects, called with a `dict` |
+| `headlessServiceName` | `<fullname>-headless`, used by the StatefulSet and the Service |
+| `storageClassName` | the chart's own class, or empty for the cluster default |
 | `probe` | translates the PROJECT_PLAN probe structure into `httpGet` / `tcpSocket` |
 | `validateValues` | stops the install with a clear error for wrong combinations |
 
 `validateValues` stops the install when:
-- `targetPlatform` is not `kind` or `aks`
-- `storage.mode` is not `static` or `dynamic`
-- **`storage.mode=static` and `targetPlatform=aks`**: this is what keeps pv.yaml/pvc.yaml off AKS
 - the HPA is on but `resources.requests.cpu` is missing
 
 ### statefulset.yaml
@@ -131,10 +146,6 @@ Kept the `helm create` helpers (`name`, `fullname`, `chart`, `labels`, `selector
 - `envFrom: configMapRef`: every ConfigMap key becomes an environment variable.
 - Three probes generated by the `probe` helper from your PROJECT_PLAN values.
 - `/tmp` emptyDir, because the root filesystem is read-only and Tomcat needs a temp folder.
-- `initContainers: fix-audit-permissions`, **only in static mode**: hostPath folders are created by root
-  and `fsGroup` does not apply to hostPath, so a short root container hands the folder to user 10001.
-  It never renders on AKS (dynamic mode); Azure Disk honours `fsGroup`.
-- `topologySpreadConstraints` (AKS values): spreads pods across zones.
 - `volumeClaimTemplates`: one PVC per pod, named `audit-logs-shopflow-0`, `audit-logs-shopflow-1`.
 
 ### service.yaml: NodePort → ClusterIP
@@ -161,22 +172,15 @@ Why a single catch-all path instead of one path per category:
   appear (PROJECT_PLAN open item 1).
 - `/actuator` is not exposed because it is on port 8081, which the Service does not have.
 
-### httproute.yaml
-The Gateway API version of the same route (`/` → Service). Off by default. Gateway API is the successor of
-Ingress and the direction AKS is taking (see section 6).
-
 ### hpa.yaml
 `scaleTargetRef.kind: StatefulSet`. When the HPA is on, the template leaves out `replicas` so Helm and
 the HPA do not fight over it.
-
-### pdb.yaml (new)
-`maxUnavailable: 1`: a node drain or AKS node upgrade evicts at most one ShopFlow pod at a time.
 
 ### serviceaccount.yaml
 `automountServiceAccountToken: false` (least privilege), also set on the pod.
 
 ### storage-class.yaml (new, for AKS)
-Renders only when `storage.mode=dynamic` and `storage.storageClass.create=true` (values-aks.yaml).
+Renders only when `storage.storageClass.create=true` (values-aks.yaml).
 - `provisioner: disk.csi.azure.com`: the Azure Disk CSI driver creates one Azure managed disk per PVC.
 - `skuName: StandardSSD_LRS`.
 - `reclaimPolicy: Retain`: the disk (audit evidence) is kept when its PVC is deleted.
@@ -186,30 +190,9 @@ Renders only when `storage.mode=dynamic` and `storage.storageClass.create=true` 
 - Name `<namespace>-<fullname>-audit-sc`: a StorageClass is cluster-wide, so the name must be unique
   per release (blue and green releases each get their own).
 
-### pv.yaml and pvc.yaml (new, LOCAL ONLY)
-**Static provisioning**: you create the storage by hand instead of a StorageClass doing it.
-- `range` over `until N` creates PV 0..N-1 and PVC 0..N-1.
-- PVC names follow the StatefulSet rule `<template>-<statefulset>-<ordinal>`, so the StatefulSet
-  **adopts** them instead of creating new ones.
-- PV `claimRef` + PVC `volumeName` pre-bind pod 0's PVC to PV 0, pod 1's to PV 1.
-- `hostPath` folder `/var/local/shopflow/<namespace>/<fullname>-<n>` on the kind node.
-- `storageClassName: shopflow-static` is only a matching label; no StorageClass object exists with that name.
-  Setting it also stops Kubernetes from giving the PVC the cluster default class.
-
-**How they are kept off AKS** (three layers):
-1. Both files render only if `storage.mode == "static"` **and** `targetPlatform != "aks"`.
-2. `values-aks.yaml` sets `storage.mode: dynamic` and `targetPlatform: aks`.
-3. `validateValues` **fails the whole install** if someone sets static mode on AKS:
-   `storage.mode=static (pv.yaml and pvc.yaml) is for a local kind cluster only. Use storage.mode=dynamic on AKS.`
-
 ### NOTES.txt
 Prints release name, revision, install vs upgrade, image, how to watch pods and PVCs, how to open the shop,
-how to run `helm test`, and a sticky-session reminder.
-
-### tests/test-connection.yaml
-`helm test` now checks: (1) the ClusterIP Service answers `/shopflow/health`, (2) pod 0 answers on its
-headless DNS name, (3) `/actuator` is **not** reachable through the Service. Pinned `busybox:1.37`
-(no `latest`), runs as non-root.
+and a sticky-session reminder.
 
 ---
 
@@ -220,9 +203,9 @@ headless DNS name, (3) `/actuator` is **not** reachable through the Service. Pin
 | Why a StatefulSet for a stateless shop? | Each pod writes its own audit log file and must get the **same** disk back after a restart. A StatefulSet gives stable names (`shopflow-0`) and one PVC per pod that follows that name. A Deployment would share one PVC or lose the link. |
 | Why a headless Service **and** a ClusterIP Service? | Headless = stable per-pod DNS (required by the StatefulSet, used for per-pod scraping). ClusterIP = one load-balanced entry point for users through the Ingress. |
 | Why sticky sessions? | The cart is in each pod's memory. Tested with 2 pods: with the cookie the cart showed 10/10 times; without it 5/10 requests lost the cart. |
-| Why is /actuator safe with a catch-all Ingress? | It lives on port 8081 (`MANAGEMENT_SERVER_PORT`), which only the headless Service lists. The Ingress → ClusterIP Service path only reaches 8080. `helm test` proves it. |
-| Why static PV/PVC locally but a StorageClass on AKS? | Static shows how PV/PVC binding works step by step. On AKS, dynamic provisioning is the normal way: the Azure Disk CSI driver creates one disk per PVC. |
-| Why Retain everywhere? | Audit logs are evidence. Neither `helm uninstall` nor scale-down should delete them. |
+| Why is /actuator safe with a catch-all Ingress? | It lives on port 8081 (`MANAGEMENT_SERVER_PORT`), which only the headless Service lists. The Ingress → ClusterIP Service path only reaches 8080. The route checks in section 7.6 prove it. |
+| Why no PV or PVC files? | The StatefulSet creates one PVC per pod and the StorageClass creates the PV. The same flow works on kind (`standard`, a folder) and on AKS (an Azure disk). |
+| Why Retain? | Audit logs are evidence. `helm uninstall` and scale-down keep the PVCs. On AKS the disk also stays if a PVC is deleted; on kind, deleting the PVC deletes the folder. |
 | Why the ConfigMap checksum annotation? | Pods read env vars only at start. The checksum forces a rolling restart when settings change. |
 | Why `fail` / `required` in templates? | Mistakes are caught at `helm template` / `helm install` time with a clear message, before anything reaches the cluster. |
 | Why Traefik and not ingress-nginx? | The upstream ingress-nginx project was retired (no releases or security fixes after March 2026). Traefik is maintained and supports both Ingress and Gateway API. |
@@ -251,12 +234,41 @@ Traefik chart 43.4.0) was used, so your `k8s-cluster` was not touched.
 | Dynamic mode + chart StorageClass (kind's local-path provisioner standing in for Azure Disk) | StorageClass created, PV created automatically with Retain |
 | `helm uninstall` | dynamic: PVC + PV kept; static: Helm-made PV/PVC removed (folder stays on node) |
 
+### Chart 0.4.0, one storage flow, tested on 2026-12-26 (temporary kind cluster, Kubernetes 1.35, then deleted)
+
+| Test | Result |
+|---|---|
+| `helm lint --strict`, local and AKS values | pass |
+| Install with values-local.yaml | 2/2 pods Ready after about 65 s, no init container |
+| Storage | 2 PVCs Bound with class `standard`; the PVs were made automatically |
+| Through Traefik | shop pages 200, `/books` and `/actuator/health` 404, cart 10/10 with the sticky cookie |
+| `helm uninstall`, then install again | PVCs kept; the same audit lines were still there (3 and 2) |
+| `helm package` | the `.tgz` renders the same YAML as the folder |
+
+The two tables around this one are the results of older chart versions, which still had `pv.yaml` and `pvc.yaml`.
+
+### Chart 0.3.0, tested again on 2026-12-26 (temporary kind cluster, Kubernetes 1.35, then deleted)
+
+| Test | Result |
+|---|---|
+| `helm lint --strict`, local and AKS values | pass |
+| Install with values-local.yaml | 2/2 pods Ready, PVCs Bound |
+| Shop pages through Traefik | 200; unknown pages and `/actuator` 404; without login 302 |
+| Cart, 10 requests | with sticky cookie 10/10 correct; without it 5 of 10 lost the cart |
+| Delete `shopflow-0` | audit log kept (4 lines before, 4 after) |
+| Maintenance on | every page 503, both probe addresses 200; `helm rollback` switches it off |
+| Headless DNS | `shopflow-0.shopflow-headless…` gives the pod's own IP |
+| AKS values, `--dry-run=server` on kind | all objects accepted (not a real AKS test) |
+| `helm package` | the `.tgz` renders the same YAML as the folder |
+
 Not tested: the AKS values against a real AKS cluster (Phase 3, costs money), HPA scaling (needs
-metrics-server), and the HTTPRoute against a real Gateway (rendered only).
+metrics-server), and TLS.
 
 ---
 
-## 6. Install the ingress controller (Traefik) on your kind cluster
+## 6. Install the ingress controller (Traefik)
+
+### 6.1 On your kind cluster
 
 An **Ingress** is only a set of routing rules. An **ingress controller** is the program (a pod) that reads
 those rules and actually forwards the traffic. Without a controller, an Ingress does nothing.
@@ -302,6 +314,40 @@ kubectl get pods,svc -n traefik
 This **deletes the whole cluster**, including the existing `mypostgress` data in `default`, so only do it
 if you are happy to lose that. See the [kind ingress guide](https://kind.sigs.k8s.io/docs/user/ingress/).
 
+### 6.2 On AKS (Phase 3, not tested yet)
+
+It is the same Helm chart. The difference is the Service type: on AKS you keep `LoadBalancer` (the Traefik default),
+and Azure gives Traefik a **public IP address**.
+
+**This costs money** (cluster nodes, load balancer, public IP) **and opens Traefik to the internet.** Do it only after the
+AKS cluster is approved.
+
+1. Point kubectl at the AKS cluster, and check the name before you continue:
+
+```bash
+az aks get-credentials --resource-group <resource-group> --name <aks-cluster>
+kubectl config current-context
+```
+
+2. Install Traefik with two pods, so one can fail:
+
+```bash
+helm install traefik traefik/traefik --version 43.4.0 -n traefik --create-namespace --set deployment.replicas=2 --wait
+```
+
+3. Wait until `EXTERNAL-IP` shows an address:
+
+```bash
+kubectl get svc traefik -n traefik --watch
+```
+
+4. Create a DNS record for your host name that points to that IP.
+5. In the ShopFlow AKS values, set `ingress.enabled: true`, `className: traefik`, your host name, a TLS secret, and the
+   four sticky-cookie annotations from `values-local.yaml`. Traefik reads the same annotations on AKS.
+
+For a private shop, add this so Azure gives an internal IP instead of a public one:
+`--set-string 'service.annotations.service\.beta\.kubernetes\.io/azure-load-balancer-internal=true'`
+
 ---
 
 ## 7. Test the chart on your local kind cluster, step by step
@@ -333,10 +379,10 @@ helm template shopflow ./shopflow-test-helm-chart -f ./shopflow-test-helm-chart/
 helm install shopflow ./shopflow-test-helm-chart -f ./shopflow-test-helm-chart/values-local.yaml -n shopflow --create-namespace --dry-run=server
 ```
 
-See a guard work (this must fail with the "local kind cluster only" message):
+See a guard work (this must fail with a message about `resources.requests.cpu`):
 
 ```bash
-helm template shopflow ./shopflow-test-helm-chart -f ./shopflow-test-helm-chart/values-aks.yaml --set storage.mode=static
+helm template shopflow ./shopflow-test-helm-chart -f ./shopflow-test-helm-chart/values-aks.yaml --set resources.requests.cpu=null
 ```
 
 ### 7.3 Install
@@ -353,12 +399,14 @@ kubectl get pv | grep shopflow
 ```
 
 Expected: `shopflow-0` and `shopflow-1` Running 1/1; PVCs `audit-logs-shopflow-0/1` Bound to PVs
-`shopflow-shopflow-audit-0/1`; Services `shopflow` (ClusterIP) and `shopflow-headless` (None).
+named `pvc-<random id>` with StorageClass `standard`; Services `shopflow` (ClusterIP) and `shopflow-headless` (None).
 
-### 7.4 Run the chart's own test
+### 7.4 Read the install notes again
+
+Prints the same help text you saw after the install, with every helper's result:
 
 ```bash
-helm test shopflow -n shopflow --logs
+helm get notes shopflow -n shopflow
 ```
 
 ### 7.5 Reach the shop through Traefik
@@ -432,10 +480,10 @@ kubectl wait --for=condition=Ready pod/shopflow-0 -n shopflow --timeout=200s
 kubectl exec -n shopflow shopflow-0 -c shopflow -- wc -l /var/log/shopflow/audit.log
 ```
 
-The count is the same as before. Where the files really are (inside the kind worker container):
+The count is the same as before. Where the files really are (folders inside the kind worker container, made by the StorageClass):
 
 ```bash
-docker exec k8s-cluster-worker ls -ln /var/local/shopflow/shopflow/
+docker exec k8s-cluster-worker sh -c 'ls -d /var/local-path-provisioner/*shopflow*'
 ```
 
 ### 7.9 Prove stable DNS names (headless Service)
@@ -471,23 +519,23 @@ helm history shopflow -n shopflow
 helm rollback shopflow 1 -n shopflow --wait
 ```
 
-### 7.12 Optional: dynamic storage on kind instead of static
-kind already has a StorageClass `standard` (local-path provisioner). To see dynamic provisioning locally,
-uninstall first (the StatefulSet storage settings cannot be changed in place), then:
+### 7.12 See the storage flow
+The PVC shows the class `standard`, and the PV was made automatically:
 
 ```bash
-helm install shopflow ./shopflow-test-helm-chart -f ./shopflow-test-helm-chart/values-local.yaml -n shopflow --set storage.mode=dynamic --wait --timeout 6m
+kubectl get storageclass
+kubectl get pvc -n shopflow
+kubectl get pv | grep shopflow
 ```
 
 ### 7.13 Clean up
-Static mode: Helm deletes its PV/PVC objects, but the folders stay on the node.
+Uninstall removes the pods but **keeps the PVCs** on purpose, so the audit logs are still there if you install again:
 
 ```bash
 helm uninstall shopflow -n shopflow
-docker exec k8s-cluster-worker rm -rf /var/local/shopflow/shopflow
 ```
 
-Dynamic mode: the PVCs are **kept** on purpose (retention policy). Delete them when you no longer need the logs:
+Only when you no longer need the logs. On kind this **deletes the log files for good**:
 
 ```bash
 kubectl delete pvc -n shopflow -l app.kubernetes.io/instance=shopflow
@@ -504,9 +552,8 @@ helm uninstall traefik -n traefik
 | Symptom | Cause / fix |
 |---|---|
 | Pod `ErrImageNeverPull` / `ImagePullBackOff` | Image not in kind: run step 7.1 again |
-| Pod `Pending`, PVC `Pending` | `kubectl describe pvc -n shopflow`; in static mode check the PV exists and its `claimRef` name matches |
-| Pod `Init:Error` | `kubectl logs -n shopflow shopflow-0 -c fix-audit-permissions` |
-| Pod `CrashLoopBackOff` with "Permission denied" on audit.log | Folder not owned by 10001: check the init container ran |
+| Pod `Pending`, PVC `Pending` | `kubectl describe pvc -n shopflow`; check that `kubectl get storageclass` shows one marked `(default)` |
+| Pod `CrashLoopBackOff` with "Permission denied" on audit.log | The app user cannot write to the volume: check `fsGroup: 10001` is in `podSecurityContext` |
 | Pods Running but 0/1 for over a minute | Normal: startup probe waits 60s. `kubectl describe pod` shows probe results |
 | `curl` gives 404 for every path | Wrong host: use `shopflow.local`, not `localhost` (Ingress matches on host) |
 | `curl` connection refused | The port-forward terminal (step 7.5) stopped |
@@ -530,11 +577,10 @@ These are the open points for Phase 3. Nothing below has been created.
 4. `helm package` and `helm push` the chart to ACR as an OCI artifact.
 5. `helm upgrade --install shopflow-<color> ... -f values-aks.yaml --set image.repository=<acr>.azurecr.io/shopflow --set image.tag=<tag> --set app.deploymentColor=<color> --wait --rollback-on-failure`
    (Helm 4 renamed `--atomic` to `--rollback-on-failure`).
-6. `helm test`, then switch traffic to the new color.
+6. Smoke test with `curl`, then switch traffic to the new color.
 
 **Decisions needed in Phase 3**
-- AKS routing: Gateway API application routing (Istio based) or Application Gateway for Containers, and how
-  each one does cookie-based session affinity (the Traefik annotations do not apply there).
+- AKS routing: Traefik Ingress, the same as local (see 6.2).
 - Blue/green: which Helm release owns the route, so deploying the inactive color does not move traffic
   (PROJECT_PLAN open item 5).
 - StorageClass: the chart creates one per release, which needs cluster-level rights for the pipeline identity.

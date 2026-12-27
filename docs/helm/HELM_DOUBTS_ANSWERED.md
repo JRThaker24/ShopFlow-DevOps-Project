@@ -1,14 +1,17 @@
 # Your Helm questions, answered with examples
 
-Every output below is a real result from chart 0.3.0. "Tested" means it was tried on a temporary kind cluster on 2026-12-26.
+> **Chart 0.4.0 update:** you chose dynamic storage for kind and AKS. `pv.yaml`, `pvc.yaml`, the init container and three
+> helpers are gone. Sections 3, 9 and 17 are short now and keep only what is useful in an interview.
+
+Every output below is a real result. "Tested" means it was tried on a temporary kind cluster on 2026-12-26.
 
 **Contents**
 
 - [0. Three rules to read any template](#0-three-rules-to-read-any-template)
-- Helpers: [1 fullname](#1-fullname-and-why-three-end) · [2 storageClassName](#2-storageclassname) · [3 pvcName](#3-pvcname) · [4 probe](#4-probe) · [5 HPA check](#5-the-autoscaling-check) · [6 trunc, %q, printf](#6-trunc-trimsuffix-q-and-printf)
-- StatefulSet: [7 checksum](#7-checksumconfig) · [8 securityContext](#8-securitycontext) · [9 init container](#9-the-init-container) · [10 management port](#10-the-management-port-8081) · [11 env and envFrom](#11-env-and-envfrom) · [12 volumes and /tmp](#12-volumes-and-tmp) · [13 volumeClaimTemplates](#13-volumeclaimtemplates-local-and-aks)
+- Helpers: [1 fullname](#1-fullname-and-why-three-end) · [2 storageClassName](#2-storageclassname) · [3 PVC names](#3-pvc-names) · [4 probe](#4-probe) · [5 HPA check](#5-the-autoscaling-check) · [6 trunc, %q, printf](#6-trunc-trimsuffix-q-and-printf)
+- StatefulSet: [7 checksum](#7-checksumconfig) · [8 securityContext](#8-securitycontext) · [9 init container](#9-the-init-container-removed) · [10 management port](#10-the-management-port-8081) · [11 env and envFrom](#11-env-and-envfrom) · [12 volumes and /tmp](#12-volumes-and-tmp) · [13 volumeClaimTemplates](#13-volumeclaimtemplates-local-and-aks)
 - Routing: [14 Ingress tls](#14-the-ingress-tls-block) · [15 one path, 404 and 503](#15-one-path-for-every-page-404-and-503) · [16 sticky cookie](#16-the-sticky-cookie-annotations)
-- Local storage and settings: [17 pv.yaml](#17-pvyaml-the-loop-and-the-name) · [18 ConfigMap](#18-the-configmap-values)
+- Storage and settings: [17 manual PV and PVC](#17-manual-pv-and-pvc-removed) · [18 ConfigMap](#18-the-configmap-values)
 - [19 Keep or remove?](#19-keep-or-remove) · [20 Kubernetes 1.32 or 1.38?](#20-why-kubernetes-132-and-not-138) · [21 Install Traefik and test](#21-install-traefik-and-test-locally)
 
 ---
@@ -80,13 +83,12 @@ Same code, indented so you can see the boxes:
 
 ## 2. `storageClassName`
 
-One `if` with three roads, so only **two** `end`: one for the `if`, one for the `define`.
+One `if` with two roads, so **two** `end`: one for the `if`, one for the `define`.
 
 | Road | Condition | Result |
 |---|---|---|
-| Local, static | `storage.mode` is `static` | `shopflow-static` |
-| AKS | dynamic **and** `storageClass.create: true` | `shopflow-shopflow-audit-sc` |
-| Anything else | dynamic, nothing created | `storage.storageClassName`; `""` means "cluster default" |
+| AKS | `storageClass.create: true` | `shopflow-shopflow-audit-sc` |
+| kind | `storageClass.create: false` | `storage.storageClassName`; it is `""`, which means "cluster default" (`standard` on kind) |
 
 The long line, from the inside out:
 
@@ -100,26 +102,19 @@ default (printf "%s-%s-audit-sc" NAMESPACE FULLNAME)  .Values.storage.storageCla
 **Why `-}}` on every line here?** When no class is chosen, the result must be **completely empty**. A leftover new line
 would count as text, and the StatefulSet would print a broken `storageClassName:` line.
 
-## 3. `pvcName`
+## 3. PVC names
+
+The old `pvcName` helper is gone. Kubernetes builds the name itself, always with the same rule:
 
 ```
-printf "%s-%s-%d"   .root.Values.storage.volumeName   (include "...fullname" .root)   (int .ordinal)
-        │  │  │      audit-logs                         shopflow                        0
-        └──┴──┴──►  audit-logs-shopflow-0
+<claim template name>-<StatefulSet name>-<pod number>
+     audit-logs      -     shopflow     -     0        =  audit-logs-shopflow-0
 ```
 
-**Why `.root` and not `.Values`?** A helper accepts only **one** input, and this one needs two: all the chart data and the
-pod number. So the caller packs both into one box:
+The number is why pod 0 always gets **its own** disk back after a restart.
 
-```
-include "...pvcName" (dict "root" $ "ordinal" $i)
-                      └── box = { root: everything, ordinal: 0 }
-```
-
-Inside the helper `.` is that box. `.root` is everything, `.ordinal` is the pod number.
-
-**Why this exact name?** Kubernetes looks for `<claim template>-<StatefulSet>-<number>`. If our PVC has exactly that name,
-the StatefulSet uses it. One wrong letter, and it makes a new one.
+**Still a good interview topic:** a helper accepts only **one** input. To pass two, pack them into one box with `dict`:
+`include "x" (dict "root" $ "number" 1)`. Inside the helper you read `.root` and `.number`.
 
 ## 4. `probe`
 
@@ -207,8 +202,8 @@ Small numbers make it easy to see:
 | `printf "%q" ""` | `""` |
 | `printf "%q" "aks "` | `"aks "` |
 
-We use it in error messages. In `targetPlatform must be "kind" or "aks", not "aks "` you can **see** the extra space.
-With `%s` it would be invisible.
+We use it in the image check. In `image.repository "shopflow:1.0.0 " contains a tag` you can **see** the extra space at
+the end. With `%s` it would be invisible.
 
 ### `printf "%s-%s-%d"`: a form with blanks
 
@@ -221,7 +216,7 @@ With `%s` it would be invisible.
 | `printf "%d" "2"` | `%!d(string=2)` (wrong: `"2"` is text) |
 | `printf "%d" (int "2")` | `2` |
 
-The last two rows show why the helper writes `(int .ordinal)`.
+The last two rows show why you must turn text into a number with `int` before using `%d`.
 
 ---
 
@@ -282,7 +277,7 @@ There are two: one for the **pod**, one for the **container**.
 | `readOnlyRootFilesystem: true` | Nobody can change files inside the container; only mounted folders are writable |
 | `capabilities: drop: ALL` | Remove every special Linux power |
 
-**Can it run without them?** On local kind with dynamic storage, **yes, tested**. The image already uses user 10001.
+**Can it run without them?** On local kind, **yes, tested**. The image already uses user 10001.
 
 **On AKS you need `fsGroup`.** A new Azure disk belongs to root. Without `fsGroup`, user 10001 cannot write `audit.log`, and
 ShopFlow stops at startup. (This is known Kubernetes behaviour; not tested on AKS yet.)
@@ -290,32 +285,21 @@ ShopFlow stops at startup. (This is known Kubernetes behaviour; not tested on AK
 **My advice: keep both.** They are plain settings in `values.yaml`, not template logic. Interview answer:
 *"The container runs as a normal user with a read-only filesystem and no special rights. fsGroup lets it write to its disk."*
 
-## 9. The init container
+## 9. The init container (removed)
 
 An **init container** runs first, does one job, and stops. Then the main container starts.
 
-**The problem:** locally, `pv.yaml` uses a `hostPath` folder. Kubernetes creates that folder as **root**, but ShopFlow runs
-as user 10001. `fsGroup` does not work on `hostPath`.
+**Why the chart had one:** the hand-made PV used a `hostPath` folder. Kubernetes creates that folder as root, and `fsGroup`
+does not work on `hostPath`. User 10001 could not write, so the app crashed (tested: `audit.log (Permission denied)`).
+The init container changed the owner with `chown`.
 
-**Tested without it:** `audit.log (Permission denied)`, then `CrashLoopBackOff`.
+**Why it is gone:** the volume is now made by a StorageClass. On kind, the folder is writable for everybody (tested). On AKS,
+`fsGroup: 10001` gives the app access to the Azure disk.
 
-| Field | Meaning |
-|---|---|
-| `if and (eq mode "static") fixPermissions` | Only for local static storage. Never on AKS |
-| `image: busybox:1.37` | A tiny Linux image that has `chown` |
-| `chown -R 10001:10001 /var/log/shopflow` | Give the folder to user 10001 |
-| `runAsUser: 0`, `runAsNonRoot: false` | This one container is root, because only root can give files away |
-| `drop: ALL`, `add: CHOWN` | Root, but with only one power: change the owner |
-| `volumeMounts` | The same disk as the main container, so the change is still there when the app starts |
+The volume was always mounted directly into the main application. The init container only fixed the permission.
 
-**Can we mount the folder directly and avoid it? Yes, and it is easy.** Use kind's own StorageClass (`standard`), which makes
-a folder that everybody can write to:
-
-```bash
-helm install shopflow ./shopflow-test-helm-chart -f ./shopflow-test-helm-chart/values-local.yaml -n shopflow --create-namespace --set storage.mode=dynamic
-```
-
-**Tested:** no init container, no `pv.yaml`, no `pvc.yaml`, and the pod runs normally. See [section 19](#19-keep-or-remove).
+**Interview answer:** *"I had an init container for hostPath permissions. I moved to dynamic storage in every environment, so I
+could delete it. fsGroup now handles the permission."*
 
 ## 10. The management port (8081)
 
@@ -382,26 +366,21 @@ So these two belong together: remove `readOnlyRootFilesystem`, and you can remov
 
 ## 13. `volumeClaimTemplates`, local and AKS
 
-What you know is right **for dynamic storage**. The missing piece is this: **the StatefulSet first looks for a PVC with the
-right name, and creates one only if it finds none.**
+You were right: the StatefulSet makes the PVC, and the StorageClass makes the PV. It is now the same flow everywhere:
 
 ```
 Pod shopflow-0 needs PVC "audit-logs-shopflow-0". Does it exist?
 │
-├─ YES (local, static): pvc.yaml made it before the pods ──► use it ──► already tied to our PV
-│
-└─ NO  (AKS, dynamic):  StatefulSet creates the PVC ──► StorageClass creates the PV ──► Azure disk
+├─ NO  (first start): StatefulSet creates the PVC ──► StorageClass creates the PV
+└─ YES (restart, or reinstall): the pod uses the same PVC again, so its old logs are still there
 ```
 
-| | Local (static) | AKS (dynamic) |
+| | kind | AKS |
 |---|---|---|
-| `storage.mode` | `static` | `dynamic` |
 | `storage.storageClass.create` | `false` | `true` |
-| Who makes the PVC | `pvc.yaml` | the StatefulSet |
-| Who makes the PV | `pv.yaml` | the StorageClass (Azure Disk driver) |
-| `storageClassName` | `shopflow-static`: only a label, no such object exists | `shopflow-shopflow-audit-sc`: a real object |
-
-So locally `storageClass.create` manages nothing. It is `false`, and `storage-class.yaml` prints nothing.
+| StorageClass | `standard`, already in kind | `shopflow-shopflow-audit-sc`, from `storage-class.yaml` |
+| Provisioner (the program that makes the storage) | `rancher.io/local-path` | `disk.csi.azure.com` |
+| What it makes | a folder on the kind node | an Azure disk |
 
 **The line `storageClassName: {{ . }}`**
 
@@ -411,15 +390,14 @@ So locally `storageClass.create` manages nothing. It is `false`, and `storage-cl
         {{- end }}
 ```
 
-1. `include` runs the helper and gets text, for example `shopflow-static`.
+1. `include` runs the helper and gets text, for example `shopflow-shopflow-audit-sc`.
 2. `with` asks: is it empty? If yes, skip the block.
 3. If not, `.` **becomes that text**, so `{{ . }}` prints it.
 
 | Values | Output |
 |---|---|
-| local | `storageClassName: shopflow-static` |
 | AKS | `storageClassName: shopflow-shopflow-audit-sc` |
-| only `values.yaml` | no line; Kubernetes uses the default class |
+| kind | no line; Kubernetes uses the default class, `standard` |
 
 ---
 
@@ -508,35 +486,17 @@ They are on the **Service**, because Traefik chooses the pod from the Service's 
 
 ---
 
-# Local storage and settings
+# Storage and settings
 
-## 17. `pv.yaml`: the loop and the name
+## 17. Manual PV and PVC (removed)
 
-```
-{{- if and (eq .Values.storage.mode "static") (ne .Values.targetPlatform "aks") }}
-{{- $count := include "...staticVolumeCount" . | int }}
-{{- range $i := until $count }}
-```
+`pv.yaml` and `pvc.yaml` are gone, and so is their `range` loop. You only need the idea for an interview:
 
-| Line | Simple meaning | Locally |
+| | Static: you write PV and PVC files | Dynamic: a StorageClass |
 |---|---|---|
-| `if and (eq …) (ne …)` | Only if storage is static **and** we are not on AKS | true and true |
-| `$count := … \| int` | How many disks? One per pod. `int` turns the text `"2"` into a number | `2` |
-| `until $count` | Make the list of numbers | `[0, 1]` |
-| `range $i := …` | Repeat the YAML once per number | `$i` = 0, then 1 |
-
-**The name:** `include "...pvName" (dict "root" $ "ordinal" $i)`
-
-```
-$ (everything) + $i (the number)  ──dict──►  one box  ──►  pvName  ──►  shopflow-shopflow-audit-0
-                                                                        └ns────┘ └name──┘       └ $i
-```
-
-**Why `$` and not `.`?** Inside `range`, `.` is only the number `0` or `1`. `$` always means "everything".
-
-**Why the namespace in the name?** A PV belongs to the whole cluster, so two namespaces must not use the same PV name.
-
-**Mental model:** a cookie cutter. `if` = am I allowed to bake? `$count` = how many? `range` = stamp. `$i` = the number on each cookie.
+| Who creates the PV | you | the provisioner |
+| More pods | you must add PVs first | automatic |
+| When to use it | storage that already exists, such as an old NFS share | almost always |
 
 ## 18. The ConfigMap values
 
@@ -567,16 +527,12 @@ Passwords would go in a Secret or Azure Key Vault. ShopFlow has none."*
 | PodDisruptionBudget | yes | Both pods can stop together during AKS node maintenance | Fine for a demo; know what it is |
 | `httproute.yaml` | yes | Nothing. It is the Gateway API version of an Ingress, and you use a Traefik Ingress | Good to remove |
 | `helm test` pod | yes | Nothing; use `curl` | Fine |
+| Init container, `pv.yaml`, `pvc.yaml` | yes (0.4.0) | Nothing. The StorageClass does this work (tested) | Good to remove |
 | `checksum/config` | no | Settings change but pods do not restart (tested) | **Keep** |
 | Pod `securityContext` | no | On AKS the app cannot write its log | **Keep** |
 | Container `securityContext` + `/tmp` | no | App runs, with less protection | Keep |
 | Management port | no | Metrics are public (tested) | **Keep** |
 | `POD_NAME` | no | Nothing changes (tested) | Your choice |
-| Init container, `pv.yaml`, `pvc.yaml` | no | Local storage must be `dynamic` (tested, works) | **Your decision, see below** |
-
-**The decision that makes the chart simplest:** use dynamic storage locally too. Then the init container, `pv.yaml`,
-`pvc.yaml` and three helpers (`pvcName`, `pvName`, `staticVolumeCount`) can all go, and local works the same way as AKS.
-You would lose the hands-on example of a manual PV and PVC.
 
 **Interview line:** *"I left out a PodDisruptionBudget and topology spread to keep the demo small. In production I would add both."*
 
@@ -616,5 +572,5 @@ The full steps, with an explanation for each command, are in [HELM_CHART_CHANGES
 helm package ./shopflow-test-helm-chart --destination target/helm
 ```
 
-This makes `target/helm/shopflow-test-helm-chart-0.3.0.tgz`, one file with the whole chart. You can install that file
+This makes `target/helm/shopflow-test-helm-chart-0.4.0.tgz`, one file with the whole chart. You can install that file
 instead of the folder. Tested: both give the same YAML.

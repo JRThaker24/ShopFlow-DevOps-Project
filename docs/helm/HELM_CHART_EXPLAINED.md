@@ -9,7 +9,7 @@ What changed and how to test it: [HELM_CHART_CHANGES.md](HELM_CHART_CHANGES.md)
 **Contents**
 
 - Part A: Helm concepts used in this chart (A1 to A14)
-- Part B: File-by-file walk-through (B1 to B16)
+- Part B: File-by-file walk-through (B1 to B11)
 - Part C: Interview questions with short answers
 
 ---
@@ -31,7 +31,7 @@ release name, namespace ──► .Release
    `values.yaml` (lowest) → `-f file1` → `-f file2` → `--set` (highest).
    So `values-local.yaml` only needs the differences.
 2. Helm **renders** every file in `templates/` (except files starting with `_`) through the Go template engine.
-3. Helm **sorts** the resulting objects by kind (StorageClass, PV, PVC before the StatefulSet; Ingress last)
+3. Helm **sorts** the resulting objects by kind (StorageClass and ConfigMap before the StatefulSet; Ingress last)
    and sends them to Kubernetes.
 4. Helm **records** the release (revision 1, 2, …) so you can `helm history`, `helm rollback`, `helm uninstall`.
 
@@ -85,18 +85,20 @@ Rule of thumb for this chart:
 - A named template that needs `.Values` or `.Release` must be called with the root: `include "x" .` (at top level)
   or `include "x" $` (inside `with`/`range`).
 
-Example from `statefulset.yaml` (you will see it again in B3):
+Example from `ingress.yaml` (you will see it again in B7):
 
 ```yaml
-{{- with .Values.topologySpread }}       # from here, "." = .Values.topologySpread
-{{- if .enabled }}                       # .enabled = .Values.topologySpread.enabled
-topologySpreadConstraints:
-  - topologyKey: {{ .topologyKey }}      # .Values.topologySpread.topologyKey
-    labelSelector:
-      matchLabels:
-        {{- include "shopflow-test-helm-chart.selectorLabels" $ | nindent 14 }}
-        #   needs .Values and .Release, so we pass "$" (the root), not "."
-{{- end }}
+{{- range .Values.ingress.hosts }}       # from here, "." = one host entry {host, paths}
+- host: {{ .host | quote }}              # .host = that entry's host
+  http:
+    paths:
+      {{- range .paths }}                # from here, "." = one path entry {path, pathType}
+      - path: {{ .path }}
+        backend:
+          service:
+            port:
+              number: {{ $.Values.service.port }}   # "." is only a path entry here, so "$" (the root) is needed
+      {{- end }}
 {{- end }}
 ```
 
@@ -112,11 +114,11 @@ topologySpreadConstraints:
 | `.Release.Revision` | install = 1, each upgrade +1 | `1` | NOTES |
 | `.Release.IsInstall` / `.Release.IsUpgrade` | type of operation | `true` / `false` | NOTES ("new install" or "upgrade") |
 | `.Chart.Name` | Chart.yaml `name:` | `shopflow-test-helm-chart` | name, fullname, chart label |
-| `.Chart.Version` | Chart.yaml `version:` | `0.2.0` | `helm.sh/chart` label |
+| `.Chart.Version` | Chart.yaml `version:` | `0.4.0` | `helm.sh/chart` label |
 | `.Chart.AppVersion` | Chart.yaml `appVersion:` | `1.0.0` | image tag fallback, version label |
 | `.Values` | merged values (A1) | – | everywhere |
 | `.Template.BasePath` | path of the templates folder | `shopflow-test-helm-chart/templates` | ConfigMap checksum |
-| `.Capabilities` | the cluster's Kubernetes version and APIs | – | not used here; e.g. `.Capabilities.APIVersions.Has "gateway.networking.k8s.io/v1"` could switch HTTPRoute on only when Gateway API exists |
+| `.Capabilities` | the cluster's Kubernetes version and APIs | – | not used directly here; Helm itself uses the version to check `kubeVersion` in Chart.yaml |
 
 Built-in objects always start with a **capital letter**. Your own values are under `.Values`.
 
@@ -134,7 +136,7 @@ Why the chart always writes `{{- … | nindent N }}`:
 ```yaml
 Input:                                   Output:
   labels:                                  labels:
-    {{- include "…labels" . | nindent 4 }}     helm.sh/chart: shopflow-test-helm-chart-0.2.0
+    {{- include "…labels" . | nindent 4 }}     helm.sh/chart: shopflow-test-helm-chart-0.4.0
                                                app.kubernetes.io/name: shopflow
                                                ...
 ```
@@ -167,17 +169,15 @@ A **pipeline** `A | f | g` means `g(f(A))`: the result on the left becomes the *
 | `replace "+" "_"` | replace text | chart label |
 | `contains A B` | true if string B contains A | `contains $name .Release.Name` |
 | `splitList "/"` / `last` | split into a list / take the last item | image check |
-| `int` | convert to integer | `include "…staticVolumeCount" . \| int` |
-| `until N` | list `[0 1 … N-1]` | PV/PVC loops |
-| `list` / `has` | make a list / is X in the list? | `has .Values.storage.mode (list "static" "dynamic")` |
-| `dict` | make a dictionary (map) | `dict "root" $ "ordinal" $i` |
+| `int` | convert to integer | `gt (int .Values.replicaCount) 1` (NOTES) |
+| `list` / `has` | make a list / is X in the list? | not used here now |
+| `dict` | make a dictionary (map) | `.Values.resources \| default dict` (an empty one) |
 | `dig` | safely read a nested key with a default | `dig "requests" "cpu" "" (…)` |
 | `sha256sum` | hash of a string | ConfigMap checksum |
 | `required "msg" X` | stop with "msg" if X is empty | image.repository |
 | `fail "msg"` | stop rendering with "msg" | validateValues |
 | `include "name" X` | render a named template, **returns a string** (can be piped) | everywhere |
 | `print` | join values into a string | `print $.Template.BasePath "/configmap.yaml"` |
-| `first` | first item of a list | NOTES (`.Values.httpRoute.hostnames \| first`) |
 | `upper`, `lower` | change case | not used here (course example: `.Release.Service \| quote \| upper`) |
 
 **`quote` vs plain:** ConfigMap values must be strings. `8080` without quotes is a number → Kubernetes rejects
@@ -208,14 +208,14 @@ empty map `{}`. Everything else is true. So `{{ if .Values.ingress.tls }}` means
 
 | Operator | Meaning | In this chart |
 |---|---|---|
-| `eq A B` | A == B | `eq .Values.storage.mode "static"` |
-| `ne A B` | A != B | `ne .Values.targetPlatform "aks"` |
+| `eq A B` | A == B | `eq $type "tcpSocket"` (probe helper) |
+| `ne A B` | A != B | not used here now |
 | `gt A B` | A > B (same type!) | `gt (int .Values.replicaCount) 1` (NOTES) |
-| `and A B` | both true | `and (eq .Values.storage.mode "static") (ne .Values.targetPlatform "aks")` (pv.yaml) |
-| `or A B` | at least one true | `or .Values.ingress.enabled .Values.httpRoute.enabled` (NOTES) |
+| `and A B` | both true | `and (eq .Values.service.type "NodePort") .Values.service.nodePort` (service.yaml) |
+| `or A B` | at least one true | not used here now |
 | `not A` | opposite | `if not .Values.autoscaling.enabled` (statefulset.yaml) |
 
-Brackets `( … )` make a function call into one argument: `and (eq …) (ne …)`.
+Brackets `( … )` make a function call into one argument: `and (eq …) (not …)`.
 
 Course comparison: the course used `if eq .Values.myapp.env "prod"` → replicas 4, `else if eq … "qa"` → 2,
 `else` → 1. The `probe` helper here does the same kind of choice: `if eq $type "tcpSocket"` → tcpSocket,
@@ -283,16 +283,16 @@ why the probe helper writes `{{ .initialDelaySeconds | default 0 }}` instead of 
 {{- end }}
 ```
 
-**Form 2: a variable gets each item** (pv.yaml, like the course's `$environments` example):
+**Form 2: a variable gets each item** (NOTES.txt, like the course's `$environments` example):
 ```yaml
-{{- range $i := until $count }}        # until 2 = [0 1]; $i = 0, then 1
-name: {{ include "…pvName" (dict "root" $ "ordinal" $i) }}
+{{- range $host := .Values.ingress.hosts }}   # $host = one host map
+{{- range .paths }}                           # "." is now a path, but $host still remembers the host
+   http://{{ $host.host }}{{ .path }}
+{{- end }}
 {{- end }}
 ```
-With **one** variable on a list, the variable gets the **item**. Because `until` makes `[0 1 2…]`, the item is
-also the index. (With two variables, `range $index, $item := list`, you get both.)
-
-**`---` inside range:** each loop prints `---`, so each PV becomes its own YAML document.
+With **one** variable on a list, the variable gets the **item**. With two variables, `range $index, $item := list`,
+you get both the number and the item.
 
 ---
 
@@ -337,11 +337,11 @@ Add `MY_SETTING: "x"` under `extraConfig` and it appears in the ConfigMap with n
   - `include "x" .` at top level → root object
   - `include "x" $` inside `with`/`range` → root object
   - `include "…probe" .Values.probes.liveness` → only that map
-  - `include "…pvcName" (dict "root" $ "ordinal" $i)` → a dict with two keys (to pass **two** things)
+  - to pass **two** things, pack them in a `dict`: `include "x" (dict "root" $ "number" 1)` (not used here now)
 - **Named template inside a named template** ("template in template"): `headlessServiceName` calls `fullname`;
   `labels` calls `chart` and `selectorLabels`; `image` calls `appVersion`.
 - **printf in named templates** (course "resourceName"): `fullname` uses `printf "%s-%s" .Release.Name $name`,
-  `pvcName` uses `printf "%s-%s-%d" …`. `%s` = string, `%d` = whole number, `%q` = quoted string.
+  `storageClassName` uses `printf "%s-%s-audit-sc" …`. `%s` = string, `%d` = whole number, `%q` = quoted string.
 
 ---
 
@@ -350,8 +350,6 @@ Add `MY_SETTING: "x"` under `extraConfig` and it appears in the ConfigMap with n
 | Feature | Where | One-line explanation |
 |---|---|---|
 | `NOTES.txt` | templates/NOTES.txt | rendered and printed after install/upgrade |
-| Chart hooks | tests/test-connection.yaml | `helm.sh/hook: test` = only created by `helm test` |
-| Hook delete policy | same | `before-hook-creation,hook-succeeded` = delete old/passed test pods |
 | Template comments | `{{/* */}}`, `{{- /* */ -}}` | never appear in the output |
 | Checksum annotation | statefulset.yaml | rolls pods when the ConfigMap changes |
 | `required` / `fail` | _helpers.tpl | stop with a clear message |
@@ -379,9 +377,9 @@ Legend used in the tables:
 ```yaml
 apiVersion: v2                 # Helm 3/4 chart format
 name: shopflow-test-helm-chart # → .Chart.Name
-version: 0.2.0                 # → .Chart.Version (chart package version)
+version: 0.4.0                 # → .Chart.Version (chart package version)
 appVersion: "1.0.0"            # → .Chart.AppVersion (default image tag)
-kubeVersion: ">=1.32.0-0"      # Helm refuses older clusters ("-0" also accepts versions with a suffix, such as v1.33.1-eks-1234)
+kubeVersion: ">=1.32.0-0"      # MINIMUM version: Helm refuses older clusters, accepts newer ("-0" also accepts versions with a suffix, such as v1.33.1-eks-1234)
 type: application
 ```
 
@@ -417,7 +415,7 @@ Every `.` here is what the caller passed. All callers pass the root (`.` or `$`)
 Results: release `shopflow` → `shopflow`; `shopflow-blue` → `shopflow-blue`; `demo` → `demo-shopflow`.
 
 ### chart
-`printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_"` → `shopflow-test-helm-chart-0.2.0`.
+`printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_"` → `shopflow-test-helm-chart-0.4.0`.
 `+` is not allowed in a label value (versions like `1.0.0+build1`), so it becomes `_`.
 
 ### appVersion
@@ -460,7 +458,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 ```
 Output:
 ```yaml
-helm.sh/chart: shopflow-test-helm-chart-0.2.0
+helm.sh/chart: shopflow-test-helm-chart-0.4.0
 app.kubernetes.io/name: shopflow           # from selectorLabels
 app.kubernetes.io/instance: shopflow       # from selectorLabels (.Release.Name)
 app.kubernetes.io/version: "1.0.0"         # quoted: a label value must be a string
@@ -469,7 +467,7 @@ app.kubernetes.io/managed-by: Helm         # .Release.Service
 ```
 - **labels** = all labels, put on every object (metadata).
 - **selectorLabels** = only the two labels that never change. They are used in selectors (Service → pods,
-  StatefulSet → pods, PDB, topology spread). A StatefulSet selector **cannot be changed** after install, so the
+  StatefulSet → pods). A StatefulSet selector **cannot be changed** after install, so the
   version must never be in it, otherwise every new version would break `helm upgrade`.
 - `{{ include "…selectorLabels" . }}` has **no** `-` and no indent: it sits at column 0 on its own line, which is
   exactly where those labels belong inside this block.
@@ -488,9 +486,7 @@ app.kubernetes.io/managed-by: Helm         # .Release.Service
 
 ### storageClassName
 ```
-{{- if eq .Values.storage.mode "static" -}}
-{{- .Values.storage.static.storageClassName -}}                          # "shopflow-static"
-{{- else if .Values.storage.storageClass.create -}}
+{{- if .Values.storage.storageClass.create -}}
 {{- default (printf "%s-%s-audit-sc" .Release.Namespace (include "…fullname" .)) .Values.storage.storageClass.name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
 {{- .Values.storage.storageClassName -}}                                 # "" = cluster default
@@ -498,32 +494,8 @@ app.kubernetes.io/managed-by: Helm         # .Release.Service
 ```
 | Values | Result |
 |---|---|
-| values-local.yaml (static) | `shopflow-static` |
-| values-aks.yaml (dynamic, create) | `default-shopflow-audit-sc` (namespace `default`) |
-| values.yaml (dynamic, no create) | empty string → `storageClassName` line is left out (see B3) |
-
-### staticVolumeCount
-`if .Values.autoscaling.enabled` → `maxReplicas` (4), else `replicaCount` (2). The result is **text** (`"2"`),
-which is why callers pipe it to `int`.
-
-### pvcName and pvName: passing two values with `dict`
-```
-{{- define "shopflow-test-helm-chart.pvcName" -}}
-{{- printf "%s-%s-%d" .root.Values.storage.volumeName (include "shopflow-test-helm-chart.fullname" .root) (int .ordinal) }}
-{{- end }}
-```
-Called as `include "…pvcName" (dict "root" $ "ordinal" $i)`.
-
-| Inside pvcName | Means | Value (i = 0) |
-|---|---|---|
-| `.` | the dict `{root: <root object>, ordinal: 0}` | – |
-| `.root` | the root object | – |
-| `.root.Values.storage.volumeName` | values `storage.volumeName` | `audit-logs` |
-| `include "…fullname" .root` | fullname needs the root, so pass `.root` | `shopflow` |
-| `.ordinal` | the loop number | `0` |
-| result | `<volumeName>-<statefulset>-<ordinal>` | `audit-logs-shopflow-0` |
-
-`pvName` the same way: `printf "%s-%s-audit-%d" .root.Release.Namespace (fullname) .ordinal` → `default-shopflow-audit-0`.
+| values-aks.yaml (`create: true`) | `default-shopflow-audit-sc` (namespace `default`) |
+| values-local.yaml or defaults (`create: false`) | empty string → `storageClassName` line is left out (see B3) |
 
 ### probe: turning PROJECT_PLAN values into a Kubernetes probe
 ```
@@ -565,18 +537,11 @@ Every action uses `{{-` / `-}}` so the output starts directly with `httpGet:` wi
 
 ### validateValues
 ```
-{{- if not (has .Values.targetPlatform (list "kind" "aks")) -}}
-{{- fail (printf "targetPlatform must be \"kind\" or \"aks\", not %q" .Values.targetPlatform) -}}
-{{- end -}}
-{{- if not (has .Values.storage.mode (list "static" "dynamic")) -}} … fail … {{- end -}}
-{{- if and (eq .Values.storage.mode "static") (eq .Values.targetPlatform "aks") -}}
-{{- fail "storage.mode=static (pv.yaml and pvc.yaml) is for a local kind cluster only. …" -}}
-{{- end -}}
 {{- if and .Values.autoscaling.enabled (not (dig "requests" "cpu" "" (.Values.resources | default dict))) -}}
 {{- fail "autoscaling.enabled=true needs resources.requests.cpu: …" -}}
 {{- end -}}
 ```
-- `list "kind" "aks"` makes a list; `has X list` = is X in it; `not` flips it.
+- `not` flips the answer: "is the CPU request missing?"
 - `dig "requests" "cpu" "" MAP` reads `MAP.requests.cpu`, or `""` if any level is missing. `.Values.resources | default dict`
   turns a `null` resources into an empty map first, because `dig` cannot read `null`.
 - Every line uses `{{-` and `-}}`, so the helper prints **nothing** when all checks pass.
@@ -654,24 +619,6 @@ Pod template:
 | ⑧ | `print $.Template.BasePath "/configmap.yaml"` → `shopflow-test-helm-chart/templates/configmap.yaml`. `include` renders **that file** with the root (`.`), `sha256sum` hashes the text → `286cadbb…`. `$` and `.` are the same here (top level); `$` is the usual style in this pattern. Change any setting → new hash → new pod template → rolling restart |
 | ⑨ | `toYaml` prints the map with keys sorted A→Z: `fsGroup`, `fsGroupChangePolicy`, `runAsGroup`, `runAsNonRoot`, `runAsUser`, `seccompProfile` |
 
-Init container (static mode only):
-
-```yaml
-      {{- if and (eq .Values.storage.mode "static") .Values.storage.static.fixPermissions }}   # ⑩
-      initContainers:
-        - name: fix-audit-permissions
-          image: {{ .Values.storage.static.initImage }}          # busybox:1.37
-          command:
-            - sh
-            - -c
-            - chown -R {{ .Values.podSecurityContext.runAsUser }}:{{ .Values.podSecurityContext.runAsGroup }} {{ .Values.app.auditLogDir }}
-          …
-      {{- end }}
-```
-⑩ `and (eq "static" "static") true` → true in values-local.yaml → rendered. On AKS `storage.mode` is `dynamic` → the
-whole init container disappears. The command renders as `chown -R 10001:10001 /var/log/shopflow`: the user ID is
-taken from `podSecurityContext`, so changing the user in one place updates both.
-
 Main container:
 
 ```yaml
@@ -748,25 +695,11 @@ Resources, volumes, scheduling:
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-      {{- with .Values.topologySpread }}                 # dot = topologySpread map
-      {{- if .enabled }}                                 # false locally, true on AKS
-      topologySpreadConstraints:
-        - maxSkew: 1
-          topologyKey: {{ .topologyKey }}                # topology.kubernetes.io/zone (AKS)
-          whenUnsatisfiable: {{ .whenUnsatisfiable }}    # ScheduleAnyway
-          labelSelector:
-            matchLabels:
-              {{- include "shopflow-test-helm-chart.selectorLabels" $ | nindent 14 }}   # "$" = root!
-      {{- end }}
-      {{- end }}
       {{- with .Values.nodeSelector }} … {{- end }}
       {{- with .Values.affinity }} … {{- end }}
       {{- with .Values.tolerations }} … {{- end }}
 ```
 Why there is no volume named `audit-logs` under `volumes:`: the StatefulSet creates it from `volumeClaimTemplates`.
-
-Why `$` in the topology spread: inside `with`, `.` is the topologySpread map, which has no `.Values` or `.Release`.
-`selectorLabels` needs both, so we pass `$`, the root (the course slide "Access Root Object in WITH").
 
 volumeClaimTemplates:
 
@@ -787,8 +720,8 @@ volumeClaimTemplates:
             storage: {{ .Values.storage.size }}                       # 1Gi
 ```
 ⑪ `include` returns a **string**. `with` on a string: empty string → skip; otherwise `.` **becomes that string**, so
-`{{ . }}` prints it. Local: `shopflow-static`. AKS: `default-shopflow-audit-sc`. Default values: empty → the key is
-left out, and Kubernetes uses the cluster's default StorageClass.
+`{{ . }}` prints it. AKS: `default-shopflow-audit-sc`. Local: empty → the key is left out, and
+Kubernetes uses the cluster's default StorageClass (`standard` on kind).
 
 Only `selectorLabels` are used on the claim template because this whole block cannot be changed after install.
 The full labels contain the version, which changes with every release, and that would break `helm upgrade`.
@@ -928,61 +861,7 @@ spec:
 `pathType: Prefix` with `/` = "every URL that starts with `/`" = everything. Kubernetes also accepts `Exact` and
 `ImplementationSpecific`.
 
-## B8. httproute.yaml
-
-```yaml
-{{- if .Values.httpRoute.enabled -}}
-{{- $fullName := include "shopflow-test-helm-chart.fullname" . -}}
-{{- $svcPort := .Values.service.port -}}                       # two variables, used inside range
-spec:
-  parentRefs:
-    {{- with .Values.httpRoute.parentRefs }}                   # dot = list of parents
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
-  {{- with .Values.httpRoute.hostnames }}
-  hostnames:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  rules:
-    {{- range .Values.httpRoute.rules }}                       # dot = one rule {matches, filters}
-    - backendRefs:
-        - name: {{ $fullName }}
-          port: {{ $svcPort }}
-          weight: 1
-      {{- with .matches }}                                     # dot = this rule's matches list
-      matches:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .filters }}                                     # missing → skipped
-      filters:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-    {{- end }}
-{{- end }}
-```
-Output with `--set httpRoute.enabled=true`:
-```yaml
-spec:
-  parentRefs:
-    - name: shopflow-gateway
-      sectionName: http
-  hostnames:
-    - shopflow.local
-  rules:
-    - backendRefs:
-        - name: shopflow
-          port: 80
-          weight: 1
-      matches:
-        - path:
-            type: PathPrefix
-            value: /
-```
-Ingress vs HTTPRoute: the Ingress names an `ingressClassName` (which controller), the HTTPRoute names a
-`parentRefs` Gateway (which entry point). Gateway API separates "the entry point" (Gateway, owned by the
-platform team) from "the routes" (HTTPRoute, owned by the app team).
-
-## B9. hpa.yaml
+## B8. hpa.yaml
 
 ```yaml
 {{- if .Values.autoscaling.enabled }}                                   # only on AKS values
@@ -1010,20 +889,7 @@ spec:
 All dots Root. 70% means "70% of the **request**" (250m), so it scales when the average pod uses about 175m CPU.
 That is why `validateValues` insists on `resources.requests.cpu`.
 
-## B10. pdb.yaml
-
-```yaml
-{{- if .Values.podDisruptionBudget.enabled }}
-spec:
-  maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}     # 1
-  selector:
-    matchLabels:
-      {{- include "shopflow-test-helm-chart.selectorLabels" . | nindent 6 }}
-{{- end }}
-```
-All dots Root. Protects against **voluntary** disruptions only (drain, upgrade), not crashes.
-
-## B11. serviceaccount.yaml
+## B9. serviceaccount.yaml
 
 ```yaml
 {{- if .Values.serviceAccount.create -}}
@@ -1037,10 +903,10 @@ automountServiceAccountToken: {{ .Values.serviceAccount.automount }}  # false
 {{- end }}
 ```
 
-## B12. storage-class.yaml
+## B10. storage-class.yaml
 
 ```yaml
-{{- if and (eq .Values.storage.mode "dynamic") .Values.storage.storageClass.create }}   # AKS: true
+{{- if .Values.storage.storageClass.create }}                                # AKS: true, local: false
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
@@ -1067,77 +933,19 @@ Dynamic provisioning, step by step (AKS):
 4. The PV binds to the PVC, and the disk is attached to the node and mounted at `/var/log/shopflow`.
 5. Pod `shopflow-1` → its own PVC → its own disk and PV.
 
-## B13. pv.yaml (local only)
+The same flow on kind (no StorageClass file needed): the PVC names no class → Kubernetes uses the default class
+`standard` → the `rancher.io/local-path` provisioner creates a folder on the kind node and a PV for it.
 
-```yaml
-{{- /* comment explaining the file … */ -}}
-{{- if and (eq .Values.storage.mode "static") (ne .Values.targetPlatform "aks") }}   # ① both guards
-{{- $count := include "shopflow-test-helm-chart.staticVolumeCount" . | int }}       # ② "2" → 2
-{{- range $i := until $count }}                                                     # ③ $i = 0, 1
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: {{ include "shopflow-test-helm-chart.pvName" (dict "root" $ "ordinal" $i) }}   # ④
-  labels:
-    {{- include "shopflow-test-helm-chart.labels" $ | nindent 4 }}                    # ⑤ "$"
-spec:
-  capacity:
-    storage: {{ $.Values.storage.size }}                                              # 1Gi
-  accessModes:
-    {{- toYaml $.Values.storage.accessModes | nindent 4 }}
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: {{ $.Values.storage.static.storageClassName }}                    # shopflow-static
-  claimRef:                                                                           # ⑥
-    namespace: {{ $.Release.Namespace }}
-    name: {{ include "shopflow-test-helm-chart.pvcName" (dict "root" $ "ordinal" $i) }}
-  hostPath:
-    path: {{ printf "%s/%s/%s-%d" $.Values.storage.static.hostPathBase $.Release.Namespace (include "shopflow-test-helm-chart.fullname" $) $i }}   # ⑦
-    type: DirectoryOrCreate
-{{- end }}
-{{- end }}
-```
+Background for interviews, static or dynamic:
 
-| # | Dot | Explanation |
+| | Static (you write PV and PVC files) | Dynamic (StorageClass) |
 |---|---|---|
-| ① | Root | static **and** not AKS. On AKS values this is `and false false` → nothing renders |
-| ② | Root | the helper returns text, `int` makes it a number for `until` |
-| ③ | inside range, `.` = the current number | `until 2` = `[0 1]` |
-| ④ | `$` = root | dict with the root and the number → `default-shopflow-audit-0` |
-| ⑤ | `$` | `labels` needs `.Values`/`.Release`; inside range `.` is just a number, so we pass `$` |
-| ⑥ | `$` | **pre-binding**: this PV may only be used by PVC `audit-logs-shopflow-0` in namespace `default` |
-| ⑦ | `$` | `/var/local/shopflow/default/shopflow-0` (a folder inside the kind node container) |
-
-Every value inside the loop uses `$`, because `.` is only a number there.
-
-## B14. pvc.yaml (local only)
-
-Same guards, same loop. The important lines:
-```yaml
-metadata:
-  name: {{ include "shopflow-test-helm-chart.pvcName" (dict "root" $ "ordinal" $i) }}   # audit-logs-shopflow-0
-spec:
-  storageClassName: {{ $.Values.storage.static.storageClassName }}                       # shopflow-static
-  volumeName: {{ include "shopflow-test-helm-chart.pvName" (dict "root" $ "ordinal" $i) }} # default-shopflow-audit-0
-```
-- The PVC name is **exactly** the name the StatefulSet would create (`<template>-<pod>`). When the StatefulSet
-  starts `shopflow-0`, it finds `audit-logs-shopflow-0` already there and uses it.
-- `volumeName` (PVC → PV) + `claimRef` (PV → PVC) = binding from both sides, so pod 0 always gets PV 0.
-- `storageClassName: shopflow-static` must be the same on PV and PVC. Because it is set, Kubernetes does not give the
-  PVC the cluster's default class (`standard`), which would create a different, dynamic volume.
-- Helm creates PVs and PVCs **before** the StatefulSet (install order by kind), so they already exist when the pods start.
-
-Static vs dynamic in one table:
-
-| | Static (pv.yaml + pvc.yaml) | Dynamic (StorageClass) |
-|---|---|---|
-| Who creates the PV | you (the chart) | the provisioner (CSI driver) |
-| Who creates the PVC | you (the chart) | the StatefulSet's volumeClaimTemplates |
+| Who creates the PV | you | the provisioner |
+| Who creates the PVC | you | the StatefulSet's volumeClaimTemplates |
 | Scaling to more pods | needs more PVs first | automatic |
-| `helm uninstall` | deletes PV/PVC objects (folder stays) | PVCs/PVs kept (retention policy, Retain) |
-| Where used | local learning | AKS (and real clusters) |
+| Used in this chart | no (removed in 0.4.0) | yes, on kind and AKS |
 
-## B15. NOTES.txt
+## B11. NOTES.txt
 
 ```
 ShopFlow {{ include "shopflow-test-helm-chart.appVersion" . }} is installed.
@@ -1149,13 +957,11 @@ ShopFlow {{ include "shopflow-test-helm-chart.appVersion" . }} is installed.
    http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}{{ .path }}
 {{- end }}
 {{- end }}
-{{- else if .Values.httpRoute.enabled }}
-   Through Gateway "{{ (first .Values.httpRoute.parentRefs).name }}" …
 {{- else }}
    kubectl port-forward … svc/{{ include "shopflow-test-helm-chart.fullname" . }} …
 {{- end }}
 …
-{{- if or .Values.ingress.enabled .Values.httpRoute.enabled }}
+{{- if .Values.ingress.enabled }}
 {{- if gt (int .Values.replicaCount) 1 }}
 Note: the cart lives in each pod's memory. …
 {{- end }}
@@ -1163,39 +969,9 @@ Note: the cart lives in each pod's memory. …
 ```
 - Inline `if` inside text: `http{{ if $.Values.ingress.tls }}s{{ end }}://` prints `https://` only with TLS.
 - `$host.host`: inside the inner loop `.` is a path, so the variable is the only way to reach the host name.
-- `(first .Values.httpRoute.parentRefs).name`: brackets make `first …` one value, then `.name` reads from it.
 - `gt (int .Values.replicaCount) 1`: `int` because values from YAML or `--set` may be different number types,
   and `gt` needs both sides to have the same type.
 - Output on install: `Release:   shopflow (revision 1, new install)`; after `helm upgrade`: `(revision 2, upgrade)`.
-
-## B16. tests/test-connection.yaml
-
-```yaml
-metadata:
-  name: "{{ include "shopflow-test-helm-chart.fullname" . }}-test-connection"   # quotes around the whole name
-  annotations:
-    "helm.sh/hook": test                                  # created only by "helm test"
-    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
-spec:
-  containers:
-    - image: {{ .Values.tests.image }}                    # busybox:1.37
-      command:
-        - sh
-        - -c
-        - |
-          SVC="http://{{ include "shopflow-test-helm-chart.fullname" . }}:{{ .Values.service.port }}"
-          POD0="http://{{ include "shopflow-test-helm-chart.fullname" . }}-0.{{ include "shopflow-test-helm-chart.headlessServiceName" . }}:{{ .Values.app.httpPort }}"
-          …
-```
-Rendered:
-```sh
-SVC="http://shopflow:80"
-POD0="http://shopflow-0.shopflow-headless:8080"
-```
-- The `"` inside `{{ include "…" }}` does not end the YAML string: Helm runs first and produces plain text, and only
-  then is the result read as YAML.
-- `|` = YAML block text: the shell script is kept line by line.
-- All dots Root.
 
 ---
 
@@ -1212,7 +988,7 @@ POD0="http://shopflow-0.shopflow-headless:8080"
 7. **How do you make a block optional?** `{{- with .Values.x }} key: {{- toYaml . | nindent N }} {{- end }}`, or `if`.
 8. **What is "empty" in an `if`?** false, 0, "", nil, empty list, empty map.
 9. **How do you reach `.Values` inside `range`?** `$.Values…`, or save it in a variable before the loop.
-10. **How do you pass two values to a named template?** `dict`: `include "x" (dict "root" $ "ordinal" $i)`.
+10. **How do you pass two values to a named template?** `dict`: `include "x" (dict "root" $ "number" 1)`.
 11. **Why must selector labels not contain the version?** A StatefulSet/Deployment selector cannot be changed, so every upgrade would fail.
 12. **How do pods restart when a ConfigMap changes?** A `checksum/config` annotation with `sha256sum` of the rendered ConfigMap.
 13. **How do you stop a bad configuration early?** `required` and `fail` in the templates (validateValues here). Also `values.schema.json`.
@@ -1221,9 +997,9 @@ POD0="http://shopflow-0.shopflow-headless:8080"
 16. **Static vs dynamic provisioning?** Static: you create PVs. Dynamic: a StorageClass's provisioner creates a PV per PVC.
 17. **Why `WaitForFirstConsumer`?** The disk is created in the zone where the pod was scheduled. Azure disks are zonal.
 18. **Why `Retain`?** Audit logs must survive uninstall and scale-down.
-19. **How is pv.yaml kept off AKS?** `if and (eq mode "static") (ne platform "aks")` around the file, `mode: dynamic` in values-aks.yaml, and `fail` if both static and aks are set.
+19. **How does one chart work on kind and AKS?** The StatefulSet is the same. On kind the PVC uses the default StorageClass (a folder); on AKS the chart creates a StorageClass (an Azure disk).
 20. **Why does the HPA template remove `replicas` from the StatefulSet?** Otherwise every `helm upgrade` would reset the replica count the HPA chose.
-21. **What does `helm test` do?** Creates the pods annotated `helm.sh/hook: test` and reports whether they succeed.
+21. **What does `helm test` do?** Creates the pods annotated `helm.sh/hook: test` and reports whether they succeed. This chart has none; the checks are `curl` commands.
 22. **`version` vs `appVersion`?** Chart package version vs the application version (default image tag).
 23. **What does `helm template` not catch?** Anything the API server checks (unknown fields, immutable field changes). Use `--dry-run=server` for that.
 24. **Why can't you change volumeClaimTemplates with `helm upgrade`?** Kubernetes only allows changes to replicas, ordinals, the pod template, updateStrategy, persistentVolumeClaimRetentionPolicy and minReadySeconds.
