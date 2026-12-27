@@ -17,6 +17,7 @@ The shop is simple on purpose. The interesting part is everything around it: aut
 - [Autoscaling](#autoscaling)
 - [Maintenance mode](#maintenance-mode)
 - [Logs and storage](#logs-and-storage)
+- [Monitoring](#monitoring)
 - [Changing settings](#changing-settings)
 - [Run it on your computer](#run-it-on-your-computer)
 - [Run it on kind with Helm](#run-it-on-kind-with-helm)
@@ -195,6 +196,22 @@ An example line (demo data):
 
 (Some fields are left out here to keep the line short.)
 
+## Monitoring
+
+Free, open-source tools show how the cluster and the shop are doing.
+
+| Tool | Job |
+|---|---|
+| **Prometheus** | Collects numbers: CPU, memory, requests, errors, disk use |
+| **Loki** and **Alloy** | Alloy reads the pods' log lines, Loki stores them for 7 days |
+| **Grafana** | Shows both as dashboards |
+| **Alertmanager** | Can send an email when something is wrong |
+
+![ShopFlow dashboard in Grafana](docs/images/grafana-overview.jpg)
+
+Dashboards, 10 alerts and all settings are in `monitoring/`. Install it in about 45 minutes with the
+[monitoring guide](docs/monitoring/MONITORING_SETUP_GUIDE.md). It explains everything from zero.
+
 ## Changing settings
 
 The release pipeline uses the chart's `values.yaml` first, then **`values-aks.yaml` in the root of this repository**, then a few values of its own. Later ones win.
@@ -351,6 +368,7 @@ If the chart is private, run `helm registry login ghcr.io` first. No Ingress is 
 | `pipelines/` | Release and switch pipelines, and their shell scripts |
 | `values-aks.yaml` | AKS settings used by the release pipeline |
 | `shopflow-test-helm-chart/` | The Helm chart |
+| `monitoring/` | Settings, dashboards and alerts for Prometheus, Grafana, Loki and Alloy |
 | `docs/` | Longer explanations |
 
 Read more:
@@ -358,11 +376,11 @@ Read more:
 - [Pipelines explained](docs/pipelines-docs/PHASE3_PIPELINES_EXPLAINED.md)
 - [Shell scripts, from zero](docs/pipelines-docs/SHELL_SCRIPTS_EXPLAINED.md)
 - [Helm chart explained](docs/helm/HELM_CHART_EXPLAINED.md)
+- [Monitoring, from zero](docs/monitoring/MONITORING_SETUP_GUIDE.md)
 
 ## What is not built yet
 
 - A rollback pipeline and a maintenance pipeline
 - Image security scan (Trivy)
-- Monitoring: Prometheus, Grafana and Loki
 
 Limits of this demo: no database (carts and orders are lost when pods restart), plain HTTP without a certificate, and a pretend login. A real shop needs all three fixed.

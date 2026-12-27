@@ -149,5 +149,5 @@
 <text x="1240" y="408" font-size="14" fill="#1f2a44" font-weight="700" text-anchor="start">moves the Ingress</text>
 <path d="M930 320 L930 350 L640 350 L640 432" fill="none" stroke="#596274" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#a-grey)" stroke-dasharray="6 5"/>
 <text x="652" y="404" font-size="14" fill="#596274" font-weight="700" text-anchor="start">AKS pulls the image with a pull secret</text>
-<text x="40" y="1050" font-size="14" fill="#596274" font-weight="400" text-anchor="start">Not built yet: rollback and maintenance pipelines, Trivy image scan, Prometheus, Grafana and Loki.</text>
+<text x="40" y="1050" font-size="14" fill="#596274" font-weight="400" text-anchor="start">Not built yet: rollback and maintenance pipelines, Trivy image scan. Monitoring (Prometheus, Grafana, Loki) is not drawn here.</text>
 </svg>
