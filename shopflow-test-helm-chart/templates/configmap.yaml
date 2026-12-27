@@ -1,0 +1,19 @@
+# Non-secret settings for ShopFlow. The StatefulSet loads every key as an environment
+# variable (envFrom). Spring Boot maps SHOPFLOW_MAINTENANCE_ENABLED to shopflow.maintenance.enabled, etc.
+# ConfigMap values must be strings, so every value is quoted.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "shopflow-test-helm-chart.fullname" . }}
+  labels:
+    {{- include "shopflow-test-helm-chart.labels" . | nindent 4 }}
+data:
+  SERVER_PORT: {{ .Values.app.httpPort | quote }}
+  MANAGEMENT_SERVER_PORT: {{ .Values.app.managementPort | quote }}
+  APP_ENVIRONMENT: {{ .Values.app.environment | quote }}
+  DEPLOYMENT_COLOR: {{ .Values.app.deploymentColor | quote }}
+  SHOPFLOW_MAINTENANCE_ENABLED: {{ .Values.app.maintenanceEnabled | quote }}
+  AUDIT_LOG_PATH: {{ printf "%s/audit.log" .Values.app.auditLogDir | quote }}
+  {{- range $key, $value := .Values.app.extraConfig }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}

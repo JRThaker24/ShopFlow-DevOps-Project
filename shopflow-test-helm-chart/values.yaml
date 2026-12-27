@@ -1,0 +1,238 @@
+# =====================================================================
+# ShopFlow Helm chart: DEFAULT values.
+#
+# These defaults are safe on any cluster:
+# 
+#
+# Put an environment file ON TOP of this one with -f:
+#   kind (local): helm install shopflow . -f values-local.yaml
+#   AKS:          helm install shopflow . -f values-aks.yaml
+# =====================================================================
+
+# Number of pods. Ignored when autoscaling.enabled is true (the HPA decides then).
+replicaCount: 2
+
+image:
+  # Repository ONLY, without ":tag". The tag goes in image.tag.
+  repository: ghcr.io/jrthaker24/shopflow
+  pullPolicy: IfNotPresent
+  # Empty = use appVersion from Chart.yaml ("1.0.0").
+  tag: ""
+
+# Secrets for a private registry. Empty on AKS (the cluster pulls from ACR with its managed identity).
+imagePullSecrets: []
+
+# nameOverride: short app name used in labels and in the full name.
+# With "shopflow", a release called "shopflow" gets resources named "shopflow"
+# (and "shopflow-blue" gets "shopflow-blue"), instead of "shopflow-shopflow-test-helm-chart".
+nameOverride: "shopflow"
+fullnameOverride: ""
+
+# ---------------------------------------------------------------------
+# Application settings. configmap.yaml turns them into environment variables.
+# ---------------------------------------------------------------------
+app:
+  environment: default        # APP_ENVIRONMENT (shown in logs)
+  deploymentColor: none        # DEPLOYMENT_COLOR: blue / green.
+  maintenanceEnabled: false    # SHOPFLOW_MAINTENANCE_ENABLED: true shows the maintenance page (HTTP 503)
+  httpPort: 8080               # SERVER_PORT: shop pages and probes
+  managementPort: 8081         # MANAGEMENT_SERVER_PORT: /actuator moves here, so no Ingress can expose it
+  auditLogDir: /var/log/shopflow   # the PersistentVolume is mounted here; AUDIT_LOG_PATH = <dir>/audit.log
+  # Any other environment variable, as KEY: value. configmap.yaml loops over this dictionary.
+  extraConfig:
+    # Spring waits up to 20s for running requests when Kubernetes stops a pod.
+    SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: "20s"
+
+# ---------------------------------------------------------------------
+# Probes 
+# template in _helpers.tpl turns this into a normal httpGet probe.
+# ---------------------------------------------------------------------
+probes:
+  startup:
+    enabled: true
+    port: 8080
+    failureThreshold: 20
+    successThreshold: 1
+    initialDelaySeconds: 60
+    periodSeconds: 20
+    timeoutSeconds: 5
+    withPayload: false
+    writeToLog: false
+    special:
+      enabled: true
+      path: /shopflow/isalive
+
+  liveness:
+    enabled: true
+    probeType: httpGet
+    port: 8080
+    withPayload: false
+    writeToLog: false
+    failureThreshold: 20
+    successThreshold: 1
+    initialDelaySeconds: 60
+    periodSeconds: 20
+    timeoutSeconds: 5
+    special:
+      enabled: true
+      path: /shopflow/isalive
+
+  readiness:
+    enabled: true
+    port: 8080
+    probeType: httpGet
+    withPayload: false
+    writeToLog: false
+    failureThreshold: 1
+    periodSeconds: 30
+    initialDelaySeconds: 0
+    timeoutSeconds: 1
+    successThreshold: 1
+    special:
+      enabled: true
+      path: /shopflow/health
+
+# ---------------------------------------------------------------------
+# StatefulSet behaviour
+# ---------------------------------------------------------------------
+# Parallel: all pods start together (ShopFlow pods do not depend on each other).
+# OrderedReady: pod-1 waits until pod-0 is Ready. Cannot be changed after the first install.
+podManagementPolicy: Parallel
+
+updateStrategy:
+  type: RollingUpdate
+
+# What happens to each pod's PVC (audit log) when the StatefulSet is deleted or scaled down.
+# Retain = keep the audit history.
+persistentVolumeClaimRetentionPolicy:
+  whenDeleted: Retain
+  whenScaled: Retain
+
+# Time Kubernetes gives a pod to stop before it is killed.
+terminationGracePeriodSeconds: 30
+
+# ---------------------------------------------------------------------
+# Storage for the audit log: one volume per pod.
+# ---------------------------------------------------------------------
+storage:
+  # The same flow everywhere: the StatefulSet creates one PVC per pod (volumeClaimTemplates),
+  # and a StorageClass creates one PV per PVC.
+  volumeName: audit-logs
+  size: 1Gi
+  accessModes:
+    - ReadWriteOnce
+
+  # StorageClass to use when the chart does not create one. "" = cluster default.
+  storageClassName: ""
+
+  # Let the chart create its own StorageClass (storage-class.yaml). AKS turns this on.
+  storageClass:
+    create: false
+    # "" = <namespace>-<fullname>-audit-sc (a StorageClass is cluster-wide, so the name must be unique)
+    name: ""
+    provisioner: disk.csi.azure.com
+    # Retain: the Azure disk is kept when its PVC is deleted (audit records are evidence).
+    reclaimPolicy: Retain
+    # WaitForFirstConsumer: create the disk only after the pod is scheduled, in the pod's zone.
+    volumeBindingMode: WaitForFirstConsumer
+    allowVolumeExpansion: true
+    parameters:
+      skuName: StandardSSD_LRS
+
+# ---------------------------------------------------------------------
+# Services
+# ---------------------------------------------------------------------
+# Normal Service: one stable virtual IP in front of all ready pods. Ingress sends traffic here.
+service:
+  type: ClusterIP
+  port: 80
+  # Only used when type is NodePort.
+  nodePort: ""
+  # Controller-specific settings (for example Traefik sticky cookie, see values-local.yaml).
+  annotations: {}
+
+# Headless Service (clusterIP: None): gives every pod a fixed DNS name,
+#   <pod>.<headless service>.<namespace>.svc.cluster.local
+# The StatefulSet must point to it (spec.serviceName). Prometheus can scrape each pod through it.
+headlessService:
+  publishNotReadyAddresses: false
+  annotations: {}
+
+# ---------------------------------------------------------------------
+# Ingress (classic Ingress API). Paths: everything ("/") goes to ShopFlow, and
+# ShopFlow answers unknown paths with its own 404 page. /actuator is safe because it
+# lives on the management port, which the Service does not expose.
+# ---------------------------------------------------------------------
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: shopflow.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: shopflow-tls
+  #    hosts:
+  #      - shopflow.local
+
+# ---------------------------------------------------------------------
+# Service account: ShopFlow never calls the Kubernetes API, so no token is mounted.
+# ---------------------------------------------------------------------
+serviceAccount:
+  create: true
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+# Pod-level security: run as the image's user 10001 (see Dockerfile).
+# fsGroup makes mounted volumes writable for group 10001.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+# Container-level security. The root filesystem is read-only; /tmp is an emptyDir.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# Requests: what the scheduler reserves (and the HPA's 100%). Limits: the hard ceiling.
+# Memory request = limit, because the JVM sizes its heap from the limit (MaxRAMPercentage=75).
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70
+  # targetMemoryUtilizationPercentage: 80
+
+# Extra volumes / mounts (the audit volume and /tmp are already added by the template).
+extraVolumes: []
+extraVolumeMounts: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+shopflow:
+  env: prod
+

@@ -1,0 +1,31 @@
+# =====================================================================
+# AKS (Azure). Use on top of values.yaml:
+#   helm upgrade --install shopflow . -f values-aks.yaml --set image.repository=<acr>.azurecr.io/shopflow --set image.tag=<build tag>
+# =====================================================================
+app:
+  environment: aks
+
+image:
+  repository: ghcr.io/jrthaker24/shopflow
+  pullPolicy: IfNotPresent
+
+# The chart creates its own StorageClass: one Azure disk per pod.
+storage:
+  storageClass:
+    create: true
+    provisioner: disk.csi.azure.com
+    reclaimPolicy: Retain
+    volumeBindingMode: WaitForFirstConsumer
+    allowVolumeExpansion: true
+    parameters:
+      skuName: StandardSSD_LRS
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70
+
+
+ingress:
+  enabled: true

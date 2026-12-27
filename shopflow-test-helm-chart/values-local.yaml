@@ -1,0 +1,31 @@
+# =====================================================================
+# LOCAL kind cluster. Use on top of values.yaml:
+#   helm install shopflow . -f values-local.yaml
+# Only the differences from values.yaml are listed here.
+# =====================================================================
+replicaCount: 2
+
+app:
+  environment: kind
+
+
+image:
+  pullPolicy: IfNotPresent
+
+# Traefik reads these annotations from the Service and gives each browser a cookie
+# ("shopflow_route") that pins it to one pod. Needed because the cart lives in pod memory.
+service:
+  annotations:
+    traefik.ingress.kubernetes.io/service.sticky.cookie: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.name: shopflow_route
+    traefik.ingress.kubernetes.io/service.sticky.cookie.httponly: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.samesite: lax
+
+ingress:
+  enabled: true
+  className: traefik
+  hosts:
+    - host: shopflow.local
+      paths:
+        - path: /
+          pathType: Prefix

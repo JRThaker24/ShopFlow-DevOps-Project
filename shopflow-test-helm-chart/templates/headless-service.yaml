@@ -1,0 +1,29 @@
+# Headless Service (clusterIP: None): no virtual IP and no load balancing.
+# DNS returns the pod IPs, and every StatefulSet pod gets its own fixed name:
+#   shopflow-0.shopflow-headless.<namespace>.svc.cluster.local
+# The StatefulSet points to this Service in spec.serviceName.
+# The management port is listed so Prometheus (Phase 4) can scrape each pod by name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "shopflow-test-helm-chart.headlessServiceName" . }}
+  labels:
+    {{- include "shopflow-test-helm-chart.labels" . | nindent 4 }}
+  {{- with .Values.headlessService.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: {{ .Values.headlessService.publishNotReadyAddresses }}
+  ports:
+    - name: http
+      port: {{ .Values.app.httpPort }}
+      targetPort: http
+      protocol: TCP
+    - name: management
+      port: {{ .Values.app.managementPort }}
+      targetPort: management
+      protocol: TCP
+  selector:
+    {{- include "shopflow-test-helm-chart.selectorLabels" . | nindent 4 }}

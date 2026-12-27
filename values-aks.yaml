@@ -1,0 +1,44 @@
+# AKS settings for ShopFlow.
+# The release pipeline adds this file on top of the chart's own values.yaml.
+# Only the differences from the chart defaults are listed here.
+
+app:
+  environment: aks
+
+image:
+  pullPolicy: IfNotPresent
+
+# The release pipeline creates this secret, so AKS can pull the image from GHCR.
+imagePullSecrets:
+  - name: ghcr-pull-secret
+
+# The chart creates an Azure Disk StorageClass that keeps the disk (audit log) if a PVC is deleted.
+storage:
+  storageClass:
+    create: true
+    provisioner: disk.csi.azure.com
+    reclaimPolicy: Retain
+    volumeBindingMode: WaitForFirstConsumer
+    allowVolumeExpansion: true
+    parameters:
+      skuName: StandardSSD_LRS
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 60
+
+# Traefik reads these from the Service and pins each browser to one pod (the cart is in pod memory).
+service:
+  type: ClusterIP
+  annotations:
+    traefik.ingress.kubernetes.io/service.sticky.cookie: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.name: shopflow_route
+    traefik.ingress.kubernetes.io/service.sticky.cookie.httponly: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.samesite: lax
+
+# Off on purpose: blue and green must not each create an Ingress.
+# One shared Ingress is created and changed by the switch pipelines.
+ingress:
+  enabled: false

@@ -1,0 +1,25 @@
+# Normal (ClusterIP) Service: one stable virtual IP and DNS name in front of all READY pods.
+# The Ingress sends shop traffic here. Only the http port is exposed,
+# so /actuator (management port) can never be reached through it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "shopflow-test-helm-chart.fullname" . }}
+  labels:
+    {{- include "shopflow-test-helm-chart.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
+      nodePort: {{ .Values.service.nodePort }}
+      {{- end }}
+  selector:
+    {{- include "shopflow-test-helm-chart.selectorLabels" . | nindent 4 }}

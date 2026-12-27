@@ -1,0 +1,20 @@
+{{- if .Values.storage.storageClass.create }}
+# StorageClass: a "recipe" for creating disks on demand (dynamic provisioning).
+# Each PVC from the StatefulSet's volumeClaimTemplates names this class, and the
+# provisioner (on AKS: the Azure Disk CSI driver) creates one PV (one Azure disk) per PVC.
+# A StorageClass is cluster-wide (no namespace), and its parameters cannot be changed later.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ include "shopflow-test-helm-chart.storageClassName" . }}
+  labels:
+    {{- include "shopflow-test-helm-chart.labels" . | nindent 4 }}
+provisioner: {{ .Values.storage.storageClass.provisioner }}
+reclaimPolicy: {{ .Values.storage.storageClass.reclaimPolicy }}
+volumeBindingMode: {{ .Values.storage.storageClass.volumeBindingMode }}
+allowVolumeExpansion: {{ .Values.storage.storageClass.allowVolumeExpansion }}
+{{- with .Values.storage.storageClass.parameters }}
+parameters:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}

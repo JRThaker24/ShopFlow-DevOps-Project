@@ -1,0 +1,23 @@
+apiVersion: v2
+name: shopflow-test-helm-chart
+description: >-
+  ShopFlow online shop (Spring Boot) as a StatefulSet. Each pod keeps its own audit log
+  on its own PersistentVolume. Works on a local kind cluster and on AKS.
+
+# application = a chart that deploys something (a "library" chart only holds helpers).
+type: application
+
+# Version of the CHART. Raise it every time a template or values.yaml changes.
+version: 0.4.0
+
+# Version of the APPLICATION. Used as the image tag when values.yaml leaves image.tag empty.
+appVersion: "1.0.0"
+
+# MINIMUM Kubernetes version, not the version we run: 1.32 and every newer one is accepted.
+# 1.32 because the StatefulSet PVC retention policy became stable (GA) there.
+kubeVersion: ">=1.32.0-0"
+
+keywords:
+  - shopflow
+  - spring-boot
+  - statefulset
