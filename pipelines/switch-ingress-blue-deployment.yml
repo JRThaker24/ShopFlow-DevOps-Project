@@ -9,6 +9,6 @@ pool:
   demands: agent.name -equals agent-1
 
 stages:
-- template: switch-steps.yml
+- template: pipelines/switch-steps.yml
   parameters:
     target: blue
