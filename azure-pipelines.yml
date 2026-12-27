@@ -2,6 +2,12 @@
 # Start with a minimal pipeline that you can customize to build and deploy your code.
 # Add steps that build, run tests, deploy, and more:
 # https://aka.ms/yaml
+variables:
+  majorMinor: '1.0'
+  patch: $[counter(variables['majorMinor'], 0)]
+  imageTag: '$(majorMinor).$(patch)'
+  imageRepo: 'jrthaker24/shopflow'
+  fullImage: 'ghcr.io/$(imageRepo):$(imageTag)'
 
 trigger:
 - none
