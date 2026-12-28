@@ -73,7 +73,7 @@ stages:
       displayName: 'Build image'
       inputs:
         command: build
-        containerRegistry: ghcr-push
+        containerRegistry: ghcr-pull
         repository: $(imageRepo)
         Dockerfile: Dockerfile
         buildContext: $(Build.SourcesDirectory)
@@ -89,7 +89,7 @@ stages:
       displayName: 'Push image'
       inputs:
         command: push
-        containerRegistry: ghcr-push
+        containerRegistry: ghcr-pull
         repository: $(imageRepo)
         tags: |
           $(imageTag)
