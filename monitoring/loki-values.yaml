@@ -1,0 +1,58 @@
+# =====================================================================
+# Settings for the Loki chart (grafana-community repository).
+# Loki stores the logs. This is the smallest setup: one pod, one disk.
+# =====================================================================
+deploymentMode: Monolithic      # all parts of Loki run in one pod
+
+loki:
+  auth_enabled: false           # one team only, so no "tenant" name on every request
+  commonConfig:
+    replication_factor: 1       # one copy, because there is one Loki pod
+  storage:
+    type: filesystem            # store on the pod's disk. A big company would use Azure Blob Storage
+  schemaConfig:                 # how Loki writes its files. Never change an old entry, only add new ones
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  limits_config:
+    retention_period: 168h      # keep logs for 7 days
+  compactor:
+    retention_enabled: true     # without this line, old logs are never deleted
+    delete_request_store: filesystem
+  analytics:
+    reporting_enabled: false    # do not send usage statistics to Grafana Labs
+
+singleBinary:
+  replicas: 1
+  sidecar: false                # the sidecar loads log-based alert rules. We have none
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  persistence:
+    enabled: true
+    size: 8Gi                   # no storageClass, so the cluster's default class is used
+
+# ---------- Parts that a small cluster does not need ----------
+write:                          # these three are for a bigger setup with many Loki pods
+  replicas: 0
+read:
+  replicas: 0
+backend:
+  replicas: 0
+gateway:
+  enabled: false                # an nginx in front of Loki. Grafana and Alloy call Loki directly
+chunksCache:
+  enabled: false                # a memory cache that asks for more than 8 GB of memory by default
+resultsCache:
+  enabled: false
+lokiCanary:
+  enabled: false                # writes test logs all day to check Loki
+test:
+  enabled: false                # the Helm test needs the canary
+ruler:
+  enabled: false                # alerts from logs. Our alerts use Prometheus

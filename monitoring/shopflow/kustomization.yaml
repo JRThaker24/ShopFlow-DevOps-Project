@@ -1,0 +1,19 @@
+# "kubectl apply -k monitoring/shopflow" creates everything in this folder.
+# kubectl builds the dashboard ConfigMap from the JSON files, so the JSON stays readable.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - servicemonitor.yaml
+  - alerts.yaml
+configMapGenerator:
+  - name: shopflow-dashboards
+    files:
+      - shopflow-overview.json
+      - shopflow-logs.json
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"      # Grafana loads every ConfigMap that has this label
+  annotations:
+    grafana_folder: ShopFlow    # the folder in Grafana

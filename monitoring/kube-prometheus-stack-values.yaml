@@ -1,0 +1,161 @@
+# =====================================================================
+# Settings for the kube-prometheus-stack chart.
+# One chart installs: Prometheus, Grafana, Alertmanager, node-exporter,
+# kube-state-metrics and the Prometheus Operator.
+# Only the differences from the chart's own defaults are listed here.
+# =====================================================================
+
+# ---------- Parts of Kubernetes that Azure runs for us ----------
+# On AKS, Microsoft runs the control plane and we cannot reach these parts.
+# If they stay on, Prometheus reports them as "down" for ever.
+# Turning them off also removes their alerts and dashboards.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+defaultRules:
+  rules:
+    windows: false              # we have no Windows nodes
+
+# ---------- Prometheus Operator: turns ServiceMonitor files into Prometheus settings ----------
+prometheusOperator:
+  # The webhook checks alert files when you apply them. It needs extra jobs and certificates,
+  # and AKS edits webhooks by itself, so it is off to keep the install simple.
+  admissionWebhooks:
+    enabled: false
+  tls:
+    enabled: false              # only the webhook needs this certificate
+  resources:
+    requests: { cpu: 50m, memory: 100Mi }
+    limits: { memory: 300Mi }
+
+# ---------- Prometheus: collects and stores the numbers ----------
+prometheus:
+  prometheusSpec:
+    retention: 7d               # keep 7 days of numbers
+    retentionSize: 6GB          # or delete the oldest earlier, before the 8 GB disk is full
+    # "false" means: read every ServiceMonitor and alert file in the cluster,
+    # not only the ones created by this Helm release. ShopFlow's files need this.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 200m, memory: 768Mi }
+      limits: { memory: 2Gi }
+    # No storageClassName: Kubernetes uses the cluster's default class.
+    # AKS default = Standard SSD. kind default = "standard".
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 8Gi
+
+# ---------- Alertmanager: sends the alerts ----------
+# By default it sends nothing. Email is added by alertmanager-email-values.yaml.
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 20m, memory: 64Mi }
+      limits: { memory: 256Mi }
+
+# ---------- Small helpers ----------
+kube-state-metrics:             # reports the state of pods, StatefulSets, PVCs, HPA...
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+nodeExporter:
+  operatingSystems:             # our nodes are Linux, so skip the dashboards for other systems
+    aix:
+      enabled: false
+    darwin:
+      enabled: false
+prometheus-node-exporter:       # one pod per node: node CPU, memory, disk, network
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+# ---------- Grafana: shows everything ----------
+grafana:
+  # The login comes from a Kubernetes Secret that you create yourself,
+  # so no password is written in this file.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+
+  # Opens Grafana in the browser at http://<public IP of Traefik>/
+  # There is no host name in this rule, so it only catches addresses that no other rule wants.
+  # The shop has its own host name, so the shop's address still opens the shop.
+  # DEMO ONLY: this is plain HTTP and anyone on the internet can see the login page.
+  # To close it again, set enabled to false and run "helm upgrade".
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hosts: []
+    path: /
+
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+  grafana.ini:
+    analytics:
+      reporting_enabled: false  # do not send usage statistics to Grafana Labs
+      check_for_updates: false
+
+  defaultDashboardsTimezone: browser   # show your local time, not UTC
+
+  # Prometheus is added as a data source by the chart. This adds Loki (logs).
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki:3100
+
+  # Dashboards that come from ConfigMaps: the chart's own ones and the ShopFlow ones.
+  # The annotation "grafana_folder" decides the folder in Grafana.
+  sidecar:
+    dashboards:
+      folderAnnotation: grafana_folder
+      annotations:
+        grafana_folder: Built-in
+      provider:
+        foldersFromFilesStructure: true
+
+  # Free community dashboards, downloaded from grafana.com when Grafana starts.
+  # gnetId = the number in the dashboard's web address. revision = a fixed version.
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: kubernetes
+          folder: Kubernetes
+          type: file
+          options:
+            path: /var/lib/grafana/dashboards/kubernetes
+  dashboards:
+    kubernetes:
+      cluster-overview:         # the whole cluster on one page
+        gnetId: 15757
+        revision: 47
+        datasource: Prometheus
+      namespaces:               # CPU, memory, network for each namespace
+        gnetId: 15758
+        revision: 48
+        datasource: Prometheus
+      nodes:                    # each AKS node (VM)
+        gnetId: 15759
+        revision: 40
+        datasource: Prometheus
+      pods:                     # one pod in detail
+        gnetId: 15760
+        revision: 43
+        datasource: Prometheus

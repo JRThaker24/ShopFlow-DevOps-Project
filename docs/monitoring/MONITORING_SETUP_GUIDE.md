@@ -95,8 +95,11 @@ Reads and writes add a very small amount. Check your own price in the Azure pric
 
 **Space.** The stack reserves about 0.7 CPU and 2 GB of memory. On 28 December your two nodes had about 70% of the CPU and 90% of the memory free.
 
-**Access.** Grafana gets no public address. You open it through a private tunnel (`kubectl port-forward`),
-because ShopFlow has no HTTPS yet and a login page over plain HTTP would send your password unprotected.
+**Access.** You open Grafana in the browser with the public IP of Traefik: `http://<public IP>/`. The shop keeps its own address.
+Both use the same IP, so this costs nothing extra.
+
+> **Only for a short demo.** This is plain HTTP, so someone on the same network could read your password, and anyone on the internet can see the login page.
+> Use the random password from step 2, never one of your own. For real work you would use HTTPS and a company login.
 
 Run all commands from the project folder. First, check that you are talking to the right cluster:
 
@@ -176,13 +179,22 @@ Copy the password to your clipboard (macOS). It does not appear on the screen:
 kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d | pbcopy
 ```
 
-Open the tunnel. Leave this terminal open and use a new one for the next steps:
+Show the address of Grafana, then open it in the browser:
+
+```bash
+echo "http://$(kubectl -n traefik get svc traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}')/"
+```
+
+The user is `admin`. Paste the password. Before a presentation, sign in **before** you share your screen.
+
+**Why does the IP open Grafana and not the shop?** Traefik reads the address you typed. The shop's rule says "only for the shop's host name".
+Grafana's rule has no host name, so it gets everything that no other rule wants.
+
+**Plan B, if the address does not open:** use a private tunnel. Leave this terminal open and go to <http://localhost:3000>:
 
 ```bash
 kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
 ```
-
-Open <http://localhost:3000>. The user is `admin`. Paste the password.
 
 Go to **Dashboards → Kubernetes → Kubernetes / Views / Global**. You already see the whole cluster.
 
@@ -402,6 +414,7 @@ Only the alerts in `monitoring/shopflow/alerts.yaml` are sent, because they have
 | Pod stays `Pending` | Run `kubectl -n monitoring describe pod <name>` and read the last lines. Often the disk is still being created. Wait 2 minutes |
 | `cannot re-use a name that is still in use` | It is already installed. Use `helm upgrade` instead of `helm install` |
 | Install stopped after the timeout | Look at the pods first. When you know the reason, run the same command with `helm upgrade --install` |
+| The public IP shows `404 page not found` | Run `kubectl -n monitoring get ingress`. You should see `monitoring-grafana` with class `traefik`. Nothing there? Run step 3 again with `helm upgrade` instead of `helm install` |
 | `localhost:3000` does not open | The tunnel closed. Run the port-forward command again. It also closes when the Grafana pod restarts |
 | ShopFlow panels are empty | Did you run step 7? Wait one minute. Then type `up{job="shopflow"}` in Explore. `1` = Prometheus reads the pod, `0` = it cannot, nothing = it does not know the pod |
 | "No traffic" | Nobody opened the shop in the last minutes. Run step 8 |
@@ -417,6 +430,8 @@ Only the alerts in `monitoring/shopflow/alerts.yaml` are sent, because they have
 **Change a setting:** edit the values file, then run the same command as in the install step, with `helm upgrade` instead of `helm install`. If you use email, always give both `-f` files and the three `--set` parts, or email is switched off again.
 
 **Change an alert or a dashboard:** edit the file, then run step 7 again.
+
+**Close the public address:** in `monitoring/kube-prometheus-stack-values.yaml`, under `grafana` → `ingress`, set `enabled: false`. Then run step 3 again with `helm upgrade` instead of `helm install`.
 
 **Go back:** see the versions, then return to one of them:
 
@@ -505,6 +520,7 @@ Checked on the real AKS cluster without creating anything: AKS accepts the pods,
 **Not tested yet:**
 
 - The real installation on AKS. You do this with part 3.
+- Opening Grafana with the public IP. AKS accepts the rule in a dry run. The tests above used the private tunnel.
 - The "Used" and "Full" columns of the Storage panel. kind does not report disk usage, AKS does.
 - Sending through Gmail. The email test used a small fake mail server inside the cluster, without encryption.
 

@@ -1,0 +1,25 @@
+# Tells Prometheus: "collect numbers from every ShopFlow pod, Blue and Green".
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: shopflow
+spec:
+  namespaceSelector:
+    matchNames: [shopflow]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shopflow
+  # Only the headless Service has a port named "management" (8081),
+  # so every pod is read exactly once.
+  endpoints:
+    - port: management
+      path: /actuator/prometheus
+      interval: 15s
+      relabelings:
+        # A fixed job name, the same for Blue and Green.
+        - targetLabel: job
+          replacement: shopflow
+        # shopflow-blue -> slot="blue", shopflow-green -> slot="green"
+        - sourceLabels: [__meta_kubernetes_service_label_app_kubernetes_io_instance]
+          regex: shopflow-(blue|green)
+          targetLabel: slot

@@ -1,0 +1,112 @@
+# Example alerts for ShopFlow. How to read one:
+#   expr = the question. An answer means there is a problem.
+#   for  = how long the problem must stay before the alert fires.
+# Health checks (/shopflow/isalive, /shopflow/health) are left out of the HTTP
+# alerts, because they are most of the requests and would hide real errors.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: shopflow
+spec:
+  groups:
+    - name: shopflow-app
+      rules:
+        - alert: ShopFlowUnavailable
+          # The Ingress sends users to a slot that has no ready pod.
+          expr: |
+            max by (service_name) (kube_ingress_path{namespace="shopflow", service_name=~"shopflow-(blue|green)"})
+            unless on (service_name)
+            label_replace(kube_statefulset_status_replicas_ready{namespace="shopflow"} > 0, "service_name", "$1", "statefulset", "(.+)")
+          for: 2m
+          labels: { severity: critical, project: shopflow }
+          annotations:
+            summary: "ShopFlow is down: {{ $labels.service_name }} is live but has no ready pod"
+            description: "Look at the pods, or switch users to the other slot with the switch pipeline."
+
+        - alert: ShopFlowHighErrorRate
+          # Maintenance mode answers 503 too, so this alert also fires during maintenance.
+          expr: |
+            sum by (slot) (rate(http_server_requests_seconds_count{job="shopflow", uri!~"/shopflow/.*", status=~"5.."}[5m]))
+            / sum by (slot) (rate(http_server_requests_seconds_count{job="shopflow", uri!~"/shopflow/.*"}[5m]))
+            > 0.05
+          for: 5m
+          labels: { severity: critical, project: shopflow }
+          annotations:
+            summary: "{{ $labels.slot }}: {{ $value | humanizePercentage }} of requests fail with 5xx"
+            description: "Open the ShopFlow logs dashboard and set Level to ERROR."
+
+        - alert: ShopFlowHighLatency
+          # 95 of 100 requests should finish within 1 second.
+          expr: |
+            histogram_quantile(0.95, sum by (slot, le) (rate(http_server_requests_seconds_bucket{job="shopflow", uri!~"/shopflow/.*"}[5m]))) > 1
+          for: 5m
+          labels: { severity: warning, project: shopflow }
+          annotations:
+            summary: "{{ $labels.slot }}: pages are slow (p95 is {{ $value | humanizeDuration }})"
+
+    - name: shopflow-pods
+      rules:
+        - alert: ShopFlowPodNotReady
+          expr: max by (pod) (kube_pod_status_ready{namespace="shopflow", condition="true"}) == 0
+          for: 5m
+          labels: { severity: warning, project: shopflow }
+          annotations:
+            summary: "Pod {{ $labels.pod }} is not ready for 5 minutes"
+
+        - alert: ShopFlowPodRestartingOften
+          expr: max by (pod) (increase(kube_pod_container_status_restarts_total{namespace="shopflow"}[15m])) > 2
+          labels: { severity: warning, project: shopflow }
+          annotations:
+            summary: "Pod {{ $labels.pod }} restarted more than 2 times in 15 minutes"
+
+        - alert: ShopFlowPodHighCPU
+          expr: |
+            sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="shopflow", container="shopflow"}[5m]))
+            / sum by (pod) (kube_pod_container_resource_limits{namespace="shopflow", container="shopflow", resource="cpu"})
+            > 0.80
+          for: 10m
+          labels: { severity: warning, project: shopflow }
+          annotations:
+            summary: "Pod {{ $labels.pod }} uses {{ $value | humanizePercentage }} of its CPU limit"
+
+        - alert: ShopFlowPodHighMemory
+          expr: |
+            sum by (pod) (container_memory_working_set_bytes{namespace="shopflow", container="shopflow"})
+            / sum by (pod) (kube_pod_container_resource_limits{namespace="shopflow", container="shopflow", resource="memory"})
+            > 0.85
+          for: 10m
+          labels: { severity: warning, project: shopflow }
+          annotations:
+            summary: "Pod {{ $labels.pod }} uses {{ $value | humanizePercentage }} of its memory limit"
+            description: "At 100% Kubernetes kills the container (OOMKilled)."
+
+    - name: shopflow-cluster
+      rules:
+        - alert: NodeHighCPU
+          expr: |
+            (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])))
+            * on (instance) group_left (nodename) node_uname_info
+            > 0.80
+          for: 10m
+          labels: { severity: warning, project: shopflow }
+          annotations:
+            summary: "Node {{ $labels.nodename }} uses {{ $value | humanizePercentage }} CPU"
+
+        - alert: NodeHighMemory
+          expr: |
+            (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)
+            * on (instance) group_left (nodename) node_uname_info
+            > 0.85
+          for: 10m
+          labels: { severity: warning, project: shopflow }
+          annotations:
+            summary: "Node {{ $labels.nodename }} uses {{ $value | humanizePercentage }} memory"
+
+        - alert: PVCAlmostFull
+          expr: |
+            max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes) > 0.85
+          for: 10m
+          labels: { severity: warning, project: shopflow }
+          annotations:
+            summary: "Disk {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full"
+            description: "Make the PVC bigger (the StorageClass allows it) or delete old files."

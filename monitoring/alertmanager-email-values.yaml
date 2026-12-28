@@ -1,0 +1,31 @@
+# =====================================================================
+# OPTIONAL: send ShopFlow alerts by email. Use it on top of
+# kube-prometheus-stack-values.yaml. Your email address is given on the
+# command line, and the password comes from the Secret "alertmanager-smtp".
+# =====================================================================
+alertmanager:
+  alertmanagerSpec:
+    secrets:
+      - alertmanager-smtp       # mounted at /etc/alertmanager/secrets/alertmanager-smtp/
+  config:
+    global:
+      smtp_smarthost: smtp.gmail.com:587     # change this for another mail provider
+      smtp_from: set-on-the-command-line
+      smtp_auth_username: set-on-the-command-line
+      smtp_auth_password_file: /etc/alertmanager/secrets/alertmanager-smtp/password
+    route:
+      receiver: "null"          # alerts that match no route below are not sent
+      group_by: [alertname]     # one email per problem, not one per pod
+      group_wait: 30s           # wait a little, to put similar alerts in one email
+      group_interval: 5m
+      repeat_interval: 12h      # remind again after 12 hours if it is still broken
+      routes:
+        - receiver: email
+          matchers:
+            - project = "shopflow"   # every alert in shopflow/alerts.yaml has this label
+    receivers:
+      - name: "null"
+      - name: email
+        email_configs:
+          - to: set-on-the-command-line
+            send_resolved: true # also send an email when the problem is over

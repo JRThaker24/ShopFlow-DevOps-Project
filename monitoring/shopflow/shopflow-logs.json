@@ -1,0 +1,703 @@
+{
+  "uid": "shopflow-logs",
+  "title": "ShopFlow logs",
+  "description": "Shopping events and all log lines, from Loki.",
+  "tags": [
+    "shopflow"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "slot",
+        "label": "Slot",
+        "type": "custom",
+        "query": "blue,green",
+        "multi": true,
+        "includeAll": true,
+        "allValue": "blue|green",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "text": "All",
+            "value": "$__all",
+            "selected": true
+          },
+          {
+            "text": "blue",
+            "value": "blue",
+            "selected": false
+          },
+          {
+            "text": "green",
+            "value": "green",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "pod",
+        "label": "Pod",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": {
+          "label": "pod",
+          "stream": "{app=\"shopflow\"}",
+          "type": 1,
+          "refId": "pod"
+        },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "sort": 1,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "level",
+        "label": "Level",
+        "type": "custom",
+        "query": "INFO,WARN,ERROR",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "text": "All",
+            "value": "$__all",
+            "selected": true
+          },
+          {
+            "text": "INFO",
+            "value": "INFO",
+            "selected": false
+          },
+          {
+            "text": "WARN",
+            "value": "WARN",
+            "selected": false
+          },
+          {
+            "text": "ERROR",
+            "value": "ERROR",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "event",
+        "label": "Event",
+        "type": "custom",
+        "query": "LOGIN,LOGOUT,VIEW_CATEGORY,VIEW_PRODUCT,ADD_TO_CART,REMOVE_FROM_CART,CHECKOUT_STARTED,ORDER_CREATED,PAYMENT_COMPLETED,ORDER_SHIPPED,ORDER_DELIVERED,ORDER_CANCELLED",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "text": "All",
+            "value": "$__all",
+            "selected": true
+          },
+          {
+            "text": "LOGIN",
+            "value": "LOGIN",
+            "selected": false
+          },
+          {
+            "text": "LOGOUT",
+            "value": "LOGOUT",
+            "selected": false
+          },
+          {
+            "text": "VIEW_CATEGORY",
+            "value": "VIEW_CATEGORY",
+            "selected": false
+          },
+          {
+            "text": "VIEW_PRODUCT",
+            "value": "VIEW_PRODUCT",
+            "selected": false
+          },
+          {
+            "text": "ADD_TO_CART",
+            "value": "ADD_TO_CART",
+            "selected": false
+          },
+          {
+            "text": "REMOVE_FROM_CART",
+            "value": "REMOVE_FROM_CART",
+            "selected": false
+          },
+          {
+            "text": "CHECKOUT_STARTED",
+            "value": "CHECKOUT_STARTED",
+            "selected": false
+          },
+          {
+            "text": "ORDER_CREATED",
+            "value": "ORDER_CREATED",
+            "selected": false
+          },
+          {
+            "text": "PAYMENT_COMPLETED",
+            "value": "PAYMENT_COMPLETED",
+            "selected": false
+          },
+          {
+            "text": "ORDER_SHIPPED",
+            "value": "ORDER_SHIPPED",
+            "selected": false
+          },
+          {
+            "text": "ORDER_DELIVERED",
+            "value": "ORDER_DELIVERED",
+            "selected": false
+          },
+          {
+            "text": "ORDER_CANCELLED",
+            "value": "ORDER_CANCELLED",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "customer",
+        "label": "Customer ID",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      },
+      {
+        "name": "search",
+        "label": "Search text",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "link",
+      "title": "Open the overview",
+      "url": "/d/shopflow-overview",
+      "icon": "dashboard",
+      "keepTime": true,
+      "includeVars": true,
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "id": 31,
+      "type": "stat",
+      "title": "Log lines",
+      "description": "All lines from the chosen pods in the chosen time.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum(count_over_time({app=\"shopflow\", slot=~\"$slot\", pod=~\"$pod\", level=~\"$level\"}[$__range]))",
+          "legendFormat": "Log lines",
+          "editorMode": "code",
+          "queryType": "instant"
+        }
+      ],
+      "gridPos": {
+        "w": 6,
+        "h": 4,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "noValue": "0",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 32,
+      "type": "stat",
+      "title": "Errors",
+      "description": "Lines with level ERROR.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum(count_over_time({app=\"shopflow\", slot=~\"$slot\", pod=~\"$pod\", level=\"ERROR\"}[$__range]))",
+          "legendFormat": "Errors",
+          "editorMode": "code",
+          "queryType": "instant"
+        }
+      ],
+      "gridPos": {
+        "w": 6,
+        "h": 4,
+        "x": 6,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#0aac23",
+                "value": null
+              },
+              {
+                "color": "#dc3c3d",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 33,
+      "type": "stat",
+      "title": "Products added to a cart",
+      "description": "ADD_TO_CART events.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum(count_over_time({app=\"shopflow\", slot=~\"$slot\", pod=~\"$pod\", level=~\"$level\"} | json | eventType=\"ADD_TO_CART\" [$__range]))",
+          "legendFormat": "Products added to a cart",
+          "editorMode": "code",
+          "queryType": "instant"
+        }
+      ],
+      "gridPos": {
+        "w": 6,
+        "h": 4,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "noValue": "0",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 34,
+      "type": "stat",
+      "title": "Orders created",
+      "description": "ORDER_CREATED events.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum(count_over_time({app=\"shopflow\", slot=~\"$slot\", pod=~\"$pod\", level=~\"$level\"} | json | eventType=\"ORDER_CREATED\" [$__range]))",
+          "legendFormat": "Orders created",
+          "editorMode": "code",
+          "queryType": "instant"
+        }
+      ],
+      "gridPos": {
+        "w": 6,
+        "h": 4,
+        "x": 18,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "noValue": "0",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 35,
+      "type": "timeseries",
+      "title": "From looking to buying",
+      "description": "The main shopping steps, counted from the logs.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (eventType) (count_over_time({app=\"shopflow\", slot=~\"$slot\", pod=~\"$pod\", level=~\"$level\"} | json | eventType=~\"VIEW_PRODUCT|ADD_TO_CART|ORDER_CREATED|PAYMENT_COMPLETED|ORDER_CANCELLED\" [$__auto]))",
+          "legendFormat": "{{eventType}}",
+          "editorMode": "code",
+          "queryType": "range"
+        }
+      ],
+      "gridPos": {
+        "w": 24,
+        "h": 7,
+        "x": 0,
+        "y": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "axisBorderShow": false,
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "VIEW_PRODUCT"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ADD_TO_CART"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ORDER_CREATED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PAYMENT_COMPLETED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ORDER_CANCELLED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 36,
+      "type": "logs",
+      "title": "Shopping events",
+      "description": "One short line per event. Use the boxes at the top to filter. Click a line to see every field.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{app=\"shopflow\", slot=~\"$slot\", pod=~\"$pod\", level=~\"$level\"} |~ \"(?i)$search\" | json | eventType=~\"$event\" | customerId=~\"$customer.*\" | eventType!=\"\" | line_format \"{{.eventType}}  {{.userName}} ({{.customerId}})  {{.productName}}  {{.message}}  [{{.podName}}, v{{.applicationVersion}}]\"",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "queryType": "range"
+        }
+      ],
+      "gridPos": {
+        "w": 24,
+        "h": 11,
+        "x": 0,
+        "y": 11
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showCommonLabels": false
+      }
+    },
+    {
+      "id": 37,
+      "type": "logs",
+      "title": "All log lines (JSON)",
+      "description": "The original lines, exactly as the pod wrote them. Startup and error messages are here too.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{app=\"shopflow\", slot=~\"$slot\", pod=~\"$pod\", level=~\"$level\"} |~ \"(?i)$search\"",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "queryType": "range"
+        }
+      ],
+      "gridPos": {
+        "w": 24,
+        "h": 11,
+        "x": 0,
+        "y": 22
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showCommonLabels": false
+      }
+    }
+  ]
+}
