@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments/layout :: head(${category.displayName()})}"></head>
+<body style="--dept: #8f3416">
+<header th:replace="~{fragments/layout :: header(${category.slug()})}"></header>
+<main>
+    <section class="sign">
+        <h1 th:text="${category.displayName()}">Home Appliances</h1>
+        <p th:text="${category.tagline()}">Tagline</p>
+        <p>New department, released with a blue-green deployment.</p>
+    </section>
+    <ul th:replace="~{fragments/products :: grid(${category.products()})}"></ul>
+</main>
+</body>
+</html>

@@ -24,7 +24,7 @@ shopflow:
   pod-name: ${POD_NAME:${HOSTNAME:local}}
   deployment-color: ${DEPLOYMENT_COLOR:none}
   # Active shopping categories, in menu order.
-  categories: electronics,grocery,clothing
+  categories: electronics,grocery,clothing,home-appliances
   maintenance:
     enabled: false
   probes:
